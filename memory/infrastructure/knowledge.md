@@ -3,7 +3,7 @@
 Seeded known setup quirks and version-mismatch patterns. Infrastructure memory is
 **opt-in and environment-keyed** — prefer entries whose environment fingerprint matches the
 current host (versions and quirks do not transfer across machines). Distilled by
-`/analog-design-infrastructure:memory-keeper --domain infrastructure`.
+`/analog-design-infrastructure:analog-memory-keeper --domain infrastructure`.
 
 ## Known Env-Mismatch Failure Patterns
 
@@ -37,4 +37,4 @@ current host (versions and quirks do not transfer across machines). Distilled by
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper`: `tools_detected`, `tools_missing`, `wrappers_deployed`, `mcp_servers_configured`, plus the per-tool `tool_versions` map.)_
+_(Populated by `analog-memory-keeper`: `tools_detected`, `tools_missing`, `wrappers_deployed`, `mcp_servers_configured`, plus the per-tool `tool_versions` map.)_

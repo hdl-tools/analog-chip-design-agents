@@ -6,7 +6,7 @@ orchestrators and trends their ``key_metrics`` over time for a named design, wit
 regression alerts (e.g. phase margin dropping, NF rising, yield-sigma falling).
 
 The record shape is the one every orchestrator upserts (see, e.g.,
-``plugins/meta/agents/pipeline-orchestrator.md`` §Memory):
+``plugins/meta/agents/analog-pipeline-orchestrator.md`` §Memory):
 
     {"run_id": "...", "timestamp": "<ISO-8601>", "domain": "post-layout",
      "design_name": "my_ldo", "pdk": "sky130", "tool_used": "ngspice",
@@ -35,13 +35,13 @@ from collections import defaultdict
 
 def resolve_memory_dir(explicit=None):
     """Resolve the per-domain memory store via the shared single-source-of-truth
-    resolver (plugins/infrastructure/skills/memory-keeper/memory_root.py), so this
+    resolver (plugins/infrastructure/skills/analog-memory-keeper/memory_root.py), so this
     reader agrees with the orchestrator writers: explicit > $CHIP_DESIGN_MEMORY_ROOT
     > central XDG default > in-repo seed. Falls back to the literal "memory" dir if
     the resolver module cannot be located."""
     here = os.path.dirname(os.path.abspath(__file__))
     resolver = os.path.normpath(os.path.join(
-        here, "..", "plugins", "infrastructure", "skills", "memory-keeper", "memory_root.py"))
+        here, "..", "plugins", "infrastructure", "skills", "analog-memory-keeper", "memory_root.py"))
     if os.path.isfile(resolver):
         import importlib.util
         spec = importlib.util.spec_from_file_location("memory_root", resolver)

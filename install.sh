@@ -12,6 +12,7 @@
 #   bash install.sh --ide opencode --global # OpenCode global (~/.config/opencode/)
 #   bash install.sh --ide codex             # OpenAI Codex CLI (AGENTS.md in cwd)
 #   bash install.sh --ide codex --global    # OpenAI Codex CLI global (~/.codex/instructions.md)
+#   bash install.sh --ide chipagents        # ChipAgents (chipagents plugin marketplace add + install)
 #   bash install.sh --ide all               # Claude Code + all four other IDEs (copilot, gemini, opencode, codex)
 #
 # With no --ide flag the script detects which of the five supported agents
@@ -36,7 +37,7 @@ while [[ $# -gt 0 ]]; do
       # Guard against a trailing `--ide` so `set -u` doesn't abort on $2 before
       # the user sees a usage message.
       if [[ $# -lt 2 ]]; then
-        echo "ERROR: --ide requires a value: claude|copilot|gemini|opencode|codex|all|auto"
+        echo "ERROR: --ide requires a value: claude|copilot|gemini|opencode|codex|chipagents|all|auto"
         exit 1
       fi
       IDE="$2"; shift 2
@@ -48,13 +49,13 @@ while [[ $# -gt 0 ]]; do
       YES="true"; shift
       ;;
     -h|--help)
-      echo "Usage: bash install.sh [--ide claude|copilot|gemini|opencode|codex|all] [--global] [--yes]"
+      echo "Usage: bash install.sh [--ide claude|copilot|gemini|opencode|codex|chipagents|all] [--global] [--yes]"
       echo "  With no --ide, detects installed agents and installs to them after confirmation."
       exit 0
       ;;
     *)
       echo "Unknown argument: $1"
-      echo "Usage: bash install.sh [--ide claude|copilot|gemini|opencode|codex|all] [--global] [--yes]"
+      echo "Usage: bash install.sh [--ide claude|copilot|gemini|opencode|codex|chipagents|all] [--global] [--yes]"
       exit 1
       ;;
   esac
@@ -62,9 +63,9 @@ done
 
 if [[ -n "$IDE" && "$IDE" != "auto" ]]; then
   case "$IDE" in
-    claude|copilot|gemini|opencode|codex|all) ;;
+    claude|copilot|gemini|opencode|codex|chipagents|all) ;;
     *)
-      echo "ERROR: --ide must be one of: claude, copilot, gemini, opencode, codex, all, auto"
+      echo "ERROR: --ide must be one of: claude, copilot, gemini, opencode, codex, chipagents, all, auto"
       exit 1
       ;;
   esac
@@ -87,6 +88,7 @@ is_installed() {
     opencode) command -v opencode >/dev/null 2>&1 || [[ -d "$HOME/.config/opencode" ]] ;;
     gemini)   command -v gemini   >/dev/null 2>&1 || [[ -d "$HOME/.gemini" ]] ;;
     copilot)  command -v copilot  >/dev/null 2>&1 || command -v gh >/dev/null 2>&1 ;;
+    chipagents) command -v chipagents >/dev/null 2>&1 ;;
   esac
 }
 
@@ -99,6 +101,7 @@ destination_for() {
     opencode) [[ "$GLOBAL" == "true" ]] && echo "$HOME/.config/opencode/config.json" || echo "$PWD/opencode.json" ;;
     gemini)   [[ "$GLOBAL" == "true" ]] && echo "$HOME/GEMINI.md" || echo "$PWD/GEMINI.md" ;;
     copilot)  echo "$PWD/.github" ;;
+    chipagents) echo "chipagents user plugin store (marketplace: analog-chip-design-agents)" ;;
   esac
 }
 
@@ -144,7 +147,7 @@ declare -A PLUGIN_DIRS=(
 
 # ── Build the selection set ───────────────────────────────────────────────────
 declare -A SEL=()
-ALL_TARGETS=(claude codex opencode gemini copilot)
+ALL_TARGETS=(claude codex opencode gemini copilot chipagents)
 
 if [[ -z "$IDE" || "$IDE" == "auto" ]]; then
   echo "Detecting installed AI coding agents..."
@@ -160,7 +163,7 @@ if [[ -z "$IDE" || "$IDE" == "auto" ]]; then
   if [[ ${#detected[@]} -eq 0 ]]; then
     echo ""
     echo "No supported agents detected. Install one explicitly with:"
-    echo "  bash install.sh --ide claude   (or copilot|gemini|opencode|codex|all)"
+    echo "  bash install.sh --ide claude   (or copilot|gemini|opencode|codex|chipagents|all)"
     exit 0
   fi
   if [[ "$YES" != "true" && -t 0 ]]; then
@@ -290,7 +293,7 @@ PYEOF
   # copies knowledge.md only if absent, migrates any repo-local runtime data).
   echo ""
   echo "Seeding central memory root..."
-  python3 "$REPO_DIR/plugins/infrastructure/skills/memory-keeper/memory_root.py" --init || \
+  python3 "$REPO_DIR/plugins/infrastructure/skills/analog-memory-keeper/memory_root.py" --init || \
     echo "  [skip] could not seed memory root; run memory_root.py --init manually."
 
   echo ""
@@ -549,3 +552,24 @@ print(f'  ({len(skill_files)} domains inlined)')
 PYEOF
 
 fi  # end Codex block
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# ChipAgents install (delegates to the ChipAgents plugin CLI; Claude-format marketplace)
+# ═══════════════════════════════════════════════════════════════════════════════
+if [[ -n "${SEL[chipagents]:-}" ]]; then
+  echo ""
+  echo "Installing to ChipAgents..."
+  if ! command -v chipagents >/dev/null 2>&1; then
+    echo "  [skip] chipagents not on PATH"
+  else
+    chipagents plugin marketplace add "$REPO_DIR" --type claude || \
+      chipagents plugin marketplace update analog-chip-design-agents || true
+    for plugin in "${PLUGINS[@]}"; do
+      chipagents plugin install "$plugin@analog-chip-design-agents" && \
+        chipagents plugin update "$plugin@analog-chip-design-agents" >/dev/null 2>&1 || true
+    done
+    python3 "$REPO_DIR/plugins/infrastructure/skills/analog-memory-keeper/memory_root.py" --init || \
+      echo "  [skip] could not seed memory root; run memory_root.py --init manually."
+    echo "  Done. Run /reload in an open ChipAgents session."
+  fi
+fi  # end ChipAgents block

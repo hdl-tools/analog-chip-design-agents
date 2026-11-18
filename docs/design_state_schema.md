@@ -5,7 +5,7 @@ domain orchestrators read at session start and merge into on termination. It mir
 the role of the reference repo's `design_state.json`, re-targeted to analog/RF.
 
 > **Status: finalised in Phase 1.** The authoritative schema lives in
-> [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../plugins/meta/skills/pipeline-orchestration/SKILL.md)
+> [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../plugins/meta/skills/analog-pipeline-orchestration/SKILL.md)
 > (§Constraints Schema, §fix_request Schema, §Failure Classification). The working
 > baseline is `format_version "1.0"`. This document summarises the constraints shape that
 > domain SKILL/orchestrators reference for their QoR thresholds.
@@ -114,7 +114,7 @@ flows `layout → physical_verification → pex → post_layout`, and the sign-o
 characterization of the `.lib` + behavioral views). AMS verification, physical-verification,
 post-layout, reliability, and rf-design open `fix_request`s with an optional `route_to` hint
 (`circuit-design` | `behavioral-modeling` | `custom-layout` | `em-modeling`) so the
-pipeline-orchestrator dispatches the right servicer — e.g. a DRC/LVS fault
+analog-pipeline-orchestrator dispatches the right servicer — e.g. a DRC/LVS fault
 (`failure_class: drc_lvs`/`connectivity`) routes to `custom-layout`, a parasitic-induced post-layout
 spec loss to `custom-layout` or `circuit-design`, an EM/IR reliability fault to `custom-layout` and
 an ESD/aging shortfall to `circuit-design`, and an RF passive shortfall to `em-modeling`.
@@ -138,7 +138,7 @@ signed-off IP, assembles the top, and runs chip-level AMS sim. It is wired into 
 loop — on a top-LVS/connectivity fault it opens a `fix_request` (`failure_class: connectivity`,
 `route_to: custom-layout`), on a block functional/spec miss it routes to `circuit-design`
 (`functional`/`spec_violation`), and on a connect-module/RNM divergence to `behavioral-modeling`
-(`functional`); the pipeline-orchestrator re-validates the fix via the ams-integration orchestrator.
+(`functional`); the analog-pipeline-orchestrator re-validates the fix via the ams-integration orchestrator.
 Its `integration_signoff` stage is a human-approval checkpoint (chip tape-out gate).
 
 ## History trace

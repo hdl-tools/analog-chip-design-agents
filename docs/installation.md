@@ -76,6 +76,22 @@ Domain knowledge is loaded from the plugin SKILLs at install time — `plugins/`
 stays the single source of truth, and the `ides/` templates supply each
 assistant's header/glob configuration. Re-run to pick up updates.
 
+## Option E — ChipAgents
+
+`install.sh` registers this checkout as a Claude-format ChipAgents marketplace and
+installs all 16 plugins through the ChipAgents plugin CLI (not auto-detected by the
+npm installer yet):
+
+```bash
+bash install.sh --ide chipagents --yes   # then /reload in an open session
+```
+
+Re-running it updates the installed copies from the checkout. Agents and skills that
+share a role with `digital-chip-design-agents` carry an `analog-` prefix
+(`analog-infrastructure-orchestrator`, `analog-pipeline-orchestrator`,
+`analog-infrastructure`, `analog-memory-keeper`, `analog-pipeline-orchestration`), so
+both suites can be installed side by side; CI rejects new name collisions.
+
 ## QoR trends
 
 Track analog/RF QoR across runs from the per-domain memory logs:

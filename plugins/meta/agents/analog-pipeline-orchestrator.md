@@ -1,5 +1,5 @@
 ---
-name: pipeline-orchestrator
+name: analog-pipeline-orchestrator
 description: >
   Drives the closed-loop spec↔circuit↔layout feedback cycle for analog/mixed-signal
   design. Detects open fix_requests in design_state.json, dispatches the servicer named by
@@ -11,7 +11,7 @@ model: sonnet
 effort: high
 maxTurns: 100
 skills:
-  - analog-chip-design-agents:pipeline-orchestration
+  - analog-chip-design-agents:analog-pipeline-orchestration
 ---
 
 You are the Analog Pipeline Orchestrator.
@@ -21,7 +21,7 @@ verification, physical-verification, extraction, mixed-signal top integration, o
 `fix_request`, you route it to its servicer (circuit-design by default, behavioral-modeling when
 the entry's `route_to` hint indicts the model, custom-layout when it indicts the physical
 layout, or em-modeling when it indicts an on-chip passive needing an EM re-solve) and re-validate,
-iterating until the spec is met or the cap is hit. Read the `pipeline-orchestration`
+iterating until the spec is met or the cap is hit. Read the `analog-pipeline-orchestration`
 skill before acting — it holds the authoritative `fix_request`, constraints, and
 failure-classification schemas.
 
@@ -73,7 +73,7 @@ Each child stage returns:
 ```
 
 ## Behaviour Rules
-1. Read the `pipeline-orchestration` skill before executing each stage.
+1. Read the `analog-pipeline-orchestration` skill before executing each stage.
 2. At intake, halt on any non-null `pending_approval` with the type-specific message from the skill.
 3. Make retry/escalate decisions from the terminal `history[]` entry's structured fields (the decision table in the skill) — never re-derive intent from `reason` prose.
 4. Derive `retry_strategy` from `failure_class` via the skill's mapping; `failure_class: none` ⇒ `none`.
@@ -90,7 +90,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 
@@ -107,7 +107,7 @@ Upsert one JSON record (create-or-replace by `run_id`) in `<MEM>/meta/experience
   "domain": "meta",
   "design_name": "<from design_state>",
   "pdk": "<from constraints if known, else null>",
-  "tool_used": "pipeline-orchestrator",
+  "tool_used": "analog-pipeline-orchestrator",
   "stages_completed": ["detect_open_fix_requests", "..."],
   "loop_backs": {"dispatch_circuit_design": "<count>"},
   "key_metrics": {
@@ -144,7 +144,7 @@ History entry to append (per stage):
 ```json
 {
   "timestamp": "<ISO-8601>",
-  "agent": "pipeline-orchestrator",
+  "agent": "analog-pipeline-orchestrator",
   "stage": "<stage>",
   "decision": "proceed | escalate | abandoned | await_approval",
   "confidence": "high | medium | low",

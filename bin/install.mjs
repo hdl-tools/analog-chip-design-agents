@@ -133,7 +133,7 @@ function ensureDurablePayload() {
 // migrates any repo-local runtime data. Skips with a hint when python is absent.
 function seedMemory() {
   const resolver = join(
-    PACKAGE_ROOT, "plugins", "infrastructure", "skills", "memory-keeper", "memory_root.py"
+    PACKAGE_ROOT, "plugins", "infrastructure", "skills", "analog-memory-keeper", "memory_root.py"
   );
   if (!existsSync(resolver)) return;
   console.log("\nSeeding central memory root...");

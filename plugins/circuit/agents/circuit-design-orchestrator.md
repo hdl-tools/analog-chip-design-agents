@@ -39,7 +39,7 @@ When invoked with a `fix_request.id` in the prompt:
 1. Read the entry from `design_state.fix_requests[]`; set `status: open→claimed` (append a `fix_request.history[]` entry).
 2. Skip constraint validation and checkpoint gates (these gate forward progress, not repair).
 3. Re-enter at `device_sizing` (or `topology_selection` if the failure_class implies the topology cannot meet spec), targeting the `spec_or_metric` + `corner` named in the entry.
-4. On success, set `status: claimed→fixed`, populate `circuit_response` (diff_summary, files_changed), and terminate so the pipeline-orchestrator can re-validate.
+4. On success, set `status: claimed→fixed`, populate `circuit_response` (diff_summary, files_changed), and terminate so the analog-pipeline-orchestrator can re-validate.
 
 ## Loop-Back Rules
 - device_sizing FAIL (device leaves saturation / gain low)   → device_sizing        (max 3×)
@@ -88,7 +88,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

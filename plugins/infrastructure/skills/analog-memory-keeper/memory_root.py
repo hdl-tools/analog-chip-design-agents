@@ -26,7 +26,7 @@ from pathlib import Path
 
 FLAVOR = "analog"  # "digital" in the digital repo
 
-# plugins/infrastructure/skills/memory-keeper/memory_root.py -> repo root is parents[4]
+# plugins/infrastructure/skills/analog-memory-keeper/memory_root.py -> repo root is parents[4]
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SEED_ROOT = REPO_ROOT / "memory"
 

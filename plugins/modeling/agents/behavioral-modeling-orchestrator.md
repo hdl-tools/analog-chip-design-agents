@@ -41,11 +41,11 @@ then direct execution. Read summary/measure files, not raw compile logs.
 
 ## Fix-Request Servicing Mode
 When invoked with a `fix_request.id` in the prompt (after ams-verification routed a model
-fault here via the pipeline-orchestrator):
+fault here via the analog-pipeline-orchestrator):
 1. Read the entry from `design_state.fix_requests[]`; set `status: open→claimed` (append a `fix_request.history[]` entry).
 2. Skip constraint validation and checkpoint gates (these gate forward progress, not repair).
 3. Re-enter at `va_authoring` (or `model_validation` if only re-validation is needed), targeting the `spec_or_metric` named in the entry.
-4. On success, set `status: claimed→fixed`, populate the canonical `fix_request.circuit_response` field (an object matching the `circuit_response` shape: `fixed_at`, `diff_summary`, `files_changed`), and terminate so the pipeline-orchestrator can re-validate via ams-verification.
+4. On success, set `status: claimed→fixed`, populate the canonical `fix_request.circuit_response` field (an object matching the `circuit_response` shape: `fixed_at`, `diff_summary`, `files_changed`), and terminate so the analog-pipeline-orchestrator can re-validate via ams-verification.
 
 ## Loop-Back Rules
 - model_compilation FAIL (compile error)         → va_authoring        (max 3×)  (failure_class: tool_error|convergence)
@@ -91,7 +91,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

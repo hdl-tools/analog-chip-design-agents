@@ -39,7 +39,7 @@ Verify an analog/mixed-signal block against its digital control: build mixed-sig
 testbenches, define connect rules, run analog-digital co-simulation and real-number-model
 regressions, and close functional coverage. Six stages with explicit QoR gates. On a
 mismatch the testbench cannot resolve, this domain opens a `fix_request` routed by the
-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-design (circuit fault).
+analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-design (circuit fault).
 
 ---
 
@@ -206,7 +206,7 @@ pipeline-orchestrator to behavioral-modeling (model fault) or circuit-design (ci
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`ams_testbench`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — for supply-relative connect-module thresholds

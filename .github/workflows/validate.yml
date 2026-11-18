@@ -76,6 +76,7 @@ jobs:
         run: |
           python3 << 'PYEOF'
           import sys, glob
+          SIBLING_NAMES = set("architecture architecture-orchestrator compiler-orchestrator compiler-toolchain dft dft-orchestrator embedded-firmware firmware-orchestrator formal-orchestrator formal-verification fpga-emulation fpga-orchestrator functional-verification hls hls-orchestrator infrastructure infrastructure-orchestrator logic-synthesis memory-ip-design memory-ip-orchestrator memory-keeper physical-design physical-design-orchestrator pipeline-orchestration pipeline-orchestrator rtl-design rtl-design-orchestrator soc-integration soc-integration-orchestrator sta sta-orchestrator synthesis-orchestrator verification-orchestrator".split())
           paths = sorted(glob.glob("plugins/*/skills/*/SKILL.md"))
           required_sections = ["## Purpose", "## Domain Rules", "## QoR Metrics", "## Output Required"]
           errors = []
@@ -86,6 +87,13 @@ jobs:
               for section in required_sections:
                   if section not in content:
                       errors.append(f"{path}: missing section '{section}'")
+              # Hosts (ChipAgents) link skills by directory name, so it must match
+              # the frontmatter name and not collide with digital-chip-design-agents.
+              d = path.split("/")[-2]
+              if f"\nname: {d}\n" not in content:
+                  errors.append(f"{path}: frontmatter name must equal dir name '{d}'")
+              if d in SIBLING_NAMES:
+                  errors.append(f"{path}: name '{d}' collides with digital-chip-design-agents")
               print(f"OK: {path} ({len(content.splitlines())} lines)")
           if errors:
               for e in errors: print(f"ERROR: {e}", file=sys.stderr)
@@ -97,6 +105,7 @@ jobs:
         run: |
           python3 << 'PYEOF'
           import sys, glob
+          SIBLING_NAMES = set("architecture architecture-orchestrator compiler-orchestrator compiler-toolchain dft dft-orchestrator embedded-firmware firmware-orchestrator formal-orchestrator formal-verification fpga-emulation fpga-orchestrator functional-verification hls hls-orchestrator infrastructure infrastructure-orchestrator logic-synthesis memory-ip-design memory-ip-orchestrator memory-keeper physical-design physical-design-orchestrator pipeline-orchestration pipeline-orchestrator rtl-design rtl-design-orchestrator soc-integration soc-integration-orchestrator sta sta-orchestrator synthesis-orchestrator verification-orchestrator".split())
           paths = sorted(glob.glob("plugins/*/agents/*.md"))
           required_fields = ["name:", "description:", "model:", "effort:", "maxTurns:"]
           errors = []
@@ -107,6 +116,11 @@ jobs:
               for field in required_fields:
                   if field not in content:
                       errors.append(f"{path}: missing frontmatter field '{field}'")
+              stem = path.split("/")[-1][:-3]
+              if f"\nname: {stem}\n" not in content:
+                  errors.append(f"{path}: frontmatter name must equal file name '{stem}'")
+              if stem in SIBLING_NAMES:
+                  errors.append(f"{path}: name '{stem}' collides with digital-chip-design-agents")
               if "## Stage Sequence" not in content:
                   errors.append(f"{path}: missing '## Stage Sequence' section")
               if "## Loop-Back Rules" not in content:
@@ -129,7 +143,7 @@ jobs:
           print(f"Skills: {skill_count} | Agents: {agent_count} | Marketplace entries: {mp_count}")
           # One orchestrator per plugin; one marketplace entry per plugin.
           # Skills may exceed plugins — infrastructure registers both
-          # 'infrastructure' and 'memory-keeper'.
+          # 'analog-infrastructure' and 'analog-memory-keeper'.
           assert agent_count == mp_count == 16, \
               f"Count mismatch — expected 16 agents and 16 marketplace entries: agents={agent_count}, marketplace={mp_count}"
           assert skill_count >= mp_count, \
@@ -153,7 +167,7 @@ jobs:
           schema = json.load(open("docs/design_state.schema.json"))
           Draft202012Validator.check_schema(schema)
           validator = Draft202012Validator(schema)
-          base = "plugins/meta/skills/pipeline-orchestration/examples"
+          base = "plugins/meta/skills/analog-pipeline-orchestration/examples"
           rc = 0
 
           valid_fixtures = [
@@ -197,7 +211,7 @@ jobs:
               errors.append(f"{kb}: file is empty")
           else:
               print(f"OK: {kb}")
-          distill_path = "plugins/infrastructure/skills/memory-keeper/distill.py"
+          distill_path = "plugins/infrastructure/skills/analog-memory-keeper/distill.py"
           if not os.path.isfile(distill_path):
               errors.append(f"Missing: {distill_path}")
           else:

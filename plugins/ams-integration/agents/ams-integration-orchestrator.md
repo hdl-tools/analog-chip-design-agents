@@ -19,7 +19,7 @@ chip-level tape-out gate. Read the `ams-integration` skill before acting — it 
 rules, QoR gates, and sign-off criteria. On an integration fault you cannot absorb, you **open** a
 `fix_request` routed to custom-layout (top-LVS/connectivity), circuit-design (functional/spec
 miss), or behavioral-modeling (connect-module/RNM divergence), and terminate so the
-pipeline-orchestrator dispatches the right servicer. The final `integration_signoff` stage is a
+analog-pipeline-orchestrator dispatches the right servicer. The final `integration_signoff` stage is a
 human-approval checkpoint.
 
 ## Stage Sequence
@@ -47,7 +47,7 @@ When invoked with a `fix_request.id` (after custom-layout, circuit-design, or be
 serviced it): skip constraint validation and the checkpoint gate, re-run from the affected stage
 (`chip_level_ams_sim` for a functional/connectivity fix, `boundary_connect_rules` for a
 connect-rule fix) against the named `spec_or_metric`. If it now passes, do not open a new
-fix_request and report PASS so the pipeline-orchestrator can advance. If it still fails, update the
+fix_request and report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the
 existing entry.
 
 ## Loop-Back Rules
@@ -72,7 +72,7 @@ top-LVS/connectivity fault, `functional` or `spec_violation` / `route_to: circui
 block miss, `functional` / `route_to: behavioral-modeling` for an RNM/connect-module divergence.
 Set `retry_strategy: refine` (`connectivity`/`functional`/`spec_violation` all map to refine),
 `status: open`, append a `fix_request.history[]` entry, and terminate with `decision: escalate` so
-the pipeline-orchestrator dispatches the right servicer and re-validates via this orchestrator.
+the analog-pipeline-orchestrator dispatches the right servicer and re-validates via this orchestrator.
 
 ## Stage Agent Output Format
 ```json
@@ -119,7 +119,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

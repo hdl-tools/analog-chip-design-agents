@@ -231,7 +231,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`char_setup`) — hard-fail if missing:**
 - `design_state.pex.netlist` (or `design_state.circuit.netlist`) — the netlist to characterize

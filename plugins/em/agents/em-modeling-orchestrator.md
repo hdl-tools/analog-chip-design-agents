@@ -49,7 +49,7 @@ residual / passivity report), **never** the raw field dump or the full Touchston
 output consumes context).
 
 ## Re-solve / Fix-Servicing Mode
-When dispatched by the pipeline-orchestrator with a `fix_request.id` (an rf-design-raised entry with
+When dispatched by the analog-pipeline-orchestrator with a `fix_request.id` (an rf-design-raised entry with
 `route_to: em-modeling` — the passive is the RF limiter), act as the **servicer**:
 1. Read the target `fix_requests[]` entry; set `status: claimed` and append a `fix_request.history[]`
    transition (`open→claimed`).
@@ -58,7 +58,7 @@ When dispatched by the pipeline-orchestrator with a `fix_request.id` (an rf-desi
 3. On a clean re-solve, republish the `em` block (Touchstone + fitted lumped model), set the entry
    `status: fixed` with a `circuit_response` (`diff_summary` describing the re-solve, `files_changed`
    = the republished Touchstone / fitted-model artifacts), append the `claimed→fixed` history
-   transition, and report PASS so the pipeline-orchestrator re-validates RF.
+   transition, and report PASS so the analog-pipeline-orchestrator re-validates RF.
 4. If passivity/fit still fail after the retry cap, leave the entry `claimed`, escalate to the user.
 
 (A direct user-invoked re-solve with no `fix_request.id` runs the flow normally and just republishes
@@ -125,7 +125,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

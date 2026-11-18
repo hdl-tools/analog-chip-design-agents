@@ -10,9 +10,9 @@
   "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
-    "./skills/pipeline-orchestration"
+    "./skills/analog-pipeline-orchestration"
   ],
   "agents": [
-    "./agents/pipeline-orchestrator.md"
+    "./agents/analog-pipeline-orchestrator.md"
   ]
 }

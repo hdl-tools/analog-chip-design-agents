@@ -174,7 +174,7 @@ gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`extraction_setup`) — hard-fail if missing:**
 - `design_state.layout.gds` — the layout to extract

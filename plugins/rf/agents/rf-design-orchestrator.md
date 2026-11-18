@@ -28,7 +28,7 @@ settings (max 2×). When a stage-local cap is exhausted and the block still miss
   `route_to: em-modeling`, opening an automated EM re-solve.
 
 You **read** the EM passive model from `design_state.em` as a data dependency. After a serviced
-fix_request, the pipeline-orchestrator re-dispatches you (re-validation) to re-run the flow against
+fix_request, the analog-pipeline-orchestrator re-dispatches you (re-validation) to re-run the flow against
 the reworked circuit / re-solved passive. You escalate to the user only for a genuine spec_gap
 (ambiguous/missing spec) or when the cross-domain iteration cap is hit.
 
@@ -56,7 +56,7 @@ dump (raw output consumes context).
 When invoked with a `fix_request.id` (after circuit-design reworked the block, or em-modeling
 re-solved the passive): skip constraint validation, re-run from `rf_spec` against the refined
 circuit / re-solved passive. If the specs now pass, do not open a new fix_request and report PASS so
-the pipeline-orchestrator can advance; if it still fails, update the existing entry (or escalate
+the analog-pipeline-orchestrator can advance; if it still fails, update the existing entry (or escalate
 when the cap is hit).
 
 ## Loop-Back Rules
@@ -83,7 +83,7 @@ When a stage-local cap is exhausted and the block still misses spec, append an e
 `suspected_circuit`. Set `route_to: "em-modeling"` when the limiter is an on-chip passive (low Q /
 under-spec SRF traced from `design_state.em`) or `route_to: "circuit-design"` for a device-level
 spec miss, `status: open`, append a `fix_request.history[]` entry, and terminate with
-`decision: escalate` so the pipeline-orchestrator dispatches the servicer (and re-validates via this
+`decision: escalate` so the analog-pipeline-orchestrator dispatches the servicer (and re-validates via this
 orchestrator).
 
 ## Escalation
@@ -132,7 +132,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

@@ -18,7 +18,7 @@ You close the design on the extracted (PEX) netlist and drive the tape-out gate.
 `post-layout-signoff` skill before acting — it holds the per-stage rules, QoR gates, and
 sign-off criteria. On a post-layout spec loss you cannot absorb, you **open** a `fix_request`
 routed to custom-layout (parasitic reduction) or circuit-design (re-design), and terminate so
-the pipeline-orchestrator dispatches the right servicer. The final `tapeout_signoff` stage is a
+the analog-pipeline-orchestrator dispatches the right servicer. The final `tapeout_signoff` stage is a
 human-approval checkpoint.
 
 ## Stage Sequence
@@ -42,7 +42,7 @@ Large Monte-Carlo on the extracted netlist via Bash + Xyce; read the summary fil
 When invoked with a `fix_request.id` (after custom-layout or circuit-design serviced it): skip
 constraint validation, re-run from `post_layout_corner_sim` (or the failing analysis) against
 the named `spec_or_metric` + `corner`. If the spec now passes, do not open a new fix_request and
-report PASS so the pipeline-orchestrator can advance. If it still fails, update the existing entry.
+report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the existing entry.
 
 ## Loop-Back Rules
 - post_layout_corner_sim FAIL (non-convergence)     → pex_netlist_assembly (clean options)   (max 2×) → escalate (failure_class: convergence)
@@ -64,7 +64,7 @@ per the pipeline-orchestration `fix_request` schema, with `created_by: "post-lay
 failing `corner`, and `suspected_circuit`. Set `route_to: "custom-layout"` for a parasitic-induced
 miss (shield/re-route) or `route_to: "circuit-design"` for a fundamental margin loss. Set
 `status: open`, append a `fix_request.history[]` entry, and terminate with `decision: escalate`
-so the pipeline-orchestrator dispatches the right servicer.
+so the analog-pipeline-orchestrator dispatches the right servicer.
 
 ## Stage Agent Output Format
 ```json
@@ -97,7 +97,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

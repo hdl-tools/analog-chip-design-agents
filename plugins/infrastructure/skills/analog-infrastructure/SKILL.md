@@ -1,5 +1,5 @@
 ---
-name: infrastructure
+name: analog-infrastructure
 description: >
   EDA tool detection, wrapper deployment, and MCP configuration for analog/mixed-signal +
   RF design environments. Use when setting up a workstation, verifying tool availability
@@ -15,9 +15,9 @@ allowed-tools: Read, Write, Bash
 ## Invocation
 
 - **If invoked by a user** presenting a setup task: immediately spawn the
-  `analog-chip-design-agents:infrastructure-orchestrator` agent and pass the full user
+  `analog-chip-design-agents:analog-infrastructure-orchestrator` agent and pass the full user
   request and any available context. Do not execute stages directly.
-- **If invoked by the `infrastructure-orchestrator` mid-flow**: do not spawn a new agent.
+- **If invoked by the `analog-infrastructure-orchestrator` mid-flow**: do not spawn a new agent.
   Treat this file as read-only — return the requested stage rules or sign-off criteria.
 
 ## Purpose
@@ -254,4 +254,4 @@ infrastructure orchestrator's Infrastructure Memory section and
 (`design_state.pipeline_config.track_infrastructure == true` or `--track-memory`), upsert a
 record into `memory/infrastructure/experiences.jsonl` after `environment_validation` with a
 `key_metrics.tool_versions` map. Distillation into `memory/infrastructure/knowledge.md` is
-handled by the `memory-keeper` skill.
+handled by the `analog-memory-keeper` skill.

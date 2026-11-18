@@ -40,7 +40,7 @@ Parasitic-extraction does not service fix_requests. It may **open** one on large
 degradation: append an entry with `created_by: "parasitic-extraction-orchestrator"`,
 `failure_class: spec_violation`, `retry_strategy: refine`, `route_to: "custom-layout"`, the
 offending net in `suspected_circuit`, `status: open`; append a `fix_request.history[]` entry and
-terminate with `decision: escalate` so the pipeline-orchestrator dispatches custom-layout.
+terminate with `decision: escalate` so the analog-pipeline-orchestrator dispatches custom-layout.
 
 ## Loop-Back Rules
 - rc_extraction FAIL (implausible R/C count / deck error) → extraction_setup    (max 2×)
@@ -85,7 +85,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

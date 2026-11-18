@@ -198,7 +198,7 @@ and does not require a `pdk`.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`spec_capture`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — for per-block headroom feasibility

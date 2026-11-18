@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 DISTILL = Path(__file__).resolve().parents[1] / \
-    "plugins/infrastructure/skills/memory-keeper/distill.py"
+    "plugins/infrastructure/skills/analog-memory-keeper/distill.py"
 
 
 def test_every_valid_domain_has_metric_fields(distill):

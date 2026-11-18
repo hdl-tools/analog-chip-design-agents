@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/chuanseng-ng/analog-chip-design-agents/blob/main/docs/design_state.schema.json",
   "title": "design_state.json",
-  "description": "Shared cross-orchestrator state for the analog/mixed-signal + RF pipeline. Machine-readable companion to docs/design_state_schema.md and the authoritative prose schema in plugins/meta/skills/pipeline-orchestration/SKILL.md. Validates both the fix_request and checkpoint variants of design_state.json.",
+  "description": "Shared cross-orchestrator state for the analog/mixed-signal + RF pipeline. Machine-readable companion to docs/design_state_schema.md and the authoritative prose schema in plugins/meta/skills/analog-pipeline-orchestration/SKILL.md. Validates both the fix_request and checkpoint variants of design_state.json.",
   "type": "object",
   "required": ["format_version"],
   "additionalProperties": true,

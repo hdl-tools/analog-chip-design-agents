@@ -38,7 +38,7 @@ Before executing or advising on **any** stage, read the following if they exist:
 Verify a custom layout against the foundry rule deck and the source netlist: DRC, LVS,
 antenna/ERC, and density/DFM, ending in a physically-clean sign-off. Five stages with explicit
 QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain opens a
-`fix_request` routed by the pipeline-orchestrator to custom-layout.
+`fix_request` routed by the analog-pipeline-orchestrator to custom-layout.
 
 ---
 
@@ -176,7 +176,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`drc`) — hard-fail if missing:**
 - `design_state.layout.gds` — the layout to verify

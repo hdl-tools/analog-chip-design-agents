@@ -19,7 +19,7 @@ You verify a physically-clean, extracted analog block survives the rated current
 lifetime. Read the `reliability` skill before acting — it holds the per-stage rules, QoR gates,
 and sign-off criteria. On an EM or IR failure the design cannot self-resolve, you **open** a
 `fix_request` (`route_to: custom-layout`); on an ESD or aging shortfall you **open** one
-(`route_to: circuit-design`), then terminate so the pipeline-orchestrator dispatches the servicer.
+(`route_to: circuit-design`), then terminate so the analog-pipeline-orchestrator dispatches the servicer.
 
 ## Stage Sequence
 em_analysis → ir_drop → esd_check → latchup_check → aging_analysis → reliability_signoff
@@ -43,7 +43,7 @@ metric-summary file, not the raw current/IR dump (raw reports consume context).
 When invoked with a `fix_request.id` (after custom-layout or circuit-design serviced it): skip
 constraint validation, re-run from the failing check (`em_analysis`, `ir_drop`, `esd_check`, or
 `aging_analysis`) against the named violation. If it is now within margin, do not open a new
-fix_request and report PASS so the pipeline-orchestrator can advance. If it still fails, update the
+fix_request and report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the
 existing entry.
 
 ## Loop-Back Rules
@@ -71,7 +71,7 @@ layout-induced ESD; `spec_violation` for ESD clamp/topology and aging), the matc
 limit/spec), and `suspected_circuit`. Set `route_to: "custom-layout"` (EM/IR/latch-up, ESD
 discharge-metal/ties) or `"circuit-design"` (ESD clamp/topology, aging), `status: open`,
 append a `fix_request.history[]` entry, and terminate with `decision: escalate` so the
-pipeline-orchestrator dispatches the servicer.
+analog-pipeline-orchestrator dispatches the servicer.
 
 ## Stage Agent Output Format
 ```json
@@ -111,7 +111,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

@@ -220,7 +220,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`em_analysis`) — hard-fail if missing:**
 - `design_state.layout.gds` — the signed-off layout (for metal widths / current density)

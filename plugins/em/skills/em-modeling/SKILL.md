@@ -46,7 +46,7 @@ reads as a passive input. Its loop-backs are stage-local (passivity/fit fail →
 modeling does **not** open `fix_request`s, but it **services** rf-design-raised ones
 (`route_to: em-modeling`): when dispatched with a `fix_request.id` it re-solves the passive toward a
 higher-Q / higher-SRF target and closes the entry with a `circuit_response` so the
-pipeline-orchestrator re-validates RF.
+analog-pipeline-orchestrator re-validates RF.
 
 ---
 
@@ -242,7 +242,7 @@ pipeline-orchestrator re-validates RF.
 1. Confirm passivity, convergence, fit accuracy, and physical sanity all pass.
 2. Publish the Touchstone + fitted lumped model into `design_state.em` for `rf-design` to consume.
 3. In fix-servicing mode, close the serviced `fix_request` (`status: fixed`) with a
-   `circuit_response` and report PASS so the pipeline-orchestrator re-validates RF.
+   `circuit_response` and report PASS so the analog-pipeline-orchestrator re-validates RF.
 
 ### Failure Handling
 - Passivity / fit fail after the retry cap → escalate to the user with the failing
@@ -258,7 +258,7 @@ pipeline-orchestrator re-validates RF.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`em_setup`) — hard-fail if missing:**
 - `constraints.pdk` — the metal stack-up / substrate (without it there is no geometry to solve)

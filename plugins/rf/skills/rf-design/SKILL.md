@@ -45,7 +45,7 @@ its loop-backs are stage-local first (spec/stability fail → `topology_matching
 **opens** a cross-domain `fix_request`. It **reads** the EM-modeling passive model (Touchstone +
 fitted lumped model) from `design_state.em` as a data dependency; a limiter traced to a passive
 opens a `fix_request` with `route_to: em-modeling` (an automated EM re-solve), while a device-level
-spec miss opens one with `route_to: circuit-design`. The pipeline-orchestrator re-validates the fix
+spec miss opens one with `route_to: circuit-design`. The analog-pipeline-orchestrator re-validates the fix
 via this orchestrator.
 
 ---
@@ -254,7 +254,7 @@ via this orchestrator.
 ### Failure Handling
 - Spec/stability fail after the stage-local retry cap → open a cross-domain `fix_request`
   (`route_to: circuit-design` for a device-level miss, or `route_to: em-modeling` when the limiter
-  is an on-chip passive); terminate with `decision: escalate` so the pipeline-orchestrator dispatches
+  is an on-chip passive); terminate with `decision: escalate` so the analog-pipeline-orchestrator dispatches
   the servicer and re-validates via this orchestrator.
 - Escalate to the user only for a genuine `spec_gap` (ambiguous/missing spec) or when the
   cross-domain iteration cap is hit.
@@ -267,7 +267,7 @@ via this orchestrator.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`rf_spec`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — bias / headroom

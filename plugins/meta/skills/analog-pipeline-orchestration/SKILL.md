@@ -1,5 +1,5 @@
 ---
-name: pipeline-orchestration
+name: analog-pipeline-orchestration
 description: >
   Cross-domain loop orchestration for the analog/mixed-signal + RF design pipeline.
   Provides the fix_request protocol, iteration-cap logic, the authoritative
@@ -16,7 +16,7 @@ allowed-tools: Read, Write, Bash
 ## Invocation
 
 - **If invoked by a user** presenting a pipeline loop task: immediately spawn the
-  `analog-chip-design-agents:pipeline-orchestrator` agent and pass the full user
+  `analog-chip-design-agents:analog-pipeline-orchestrator` agent and pass the full user
   request and any available context. Do not execute stages directly.
 - **If invoked inside another orchestrator**: read `design_state.json`, summarise open
   `fix_requests[]`, and return — do not spawn subagents (anti-recursion rule).
@@ -36,7 +36,7 @@ The protocol has three participants:
 |---|---|
 | **circuit-simulation-orchestrator** / **post-layout-signoff-orchestrator** / **ams-verification-orchestrator** / **physical-verification-orchestrator** / **parasitic-extraction-orchestrator** / **ams-integration-orchestrator** / **rf-design-orchestrator** | Detects the failure; writes a `fix_request` entry to `design_state.fix_requests[]` with `status=open`; terminates with `decision=escalate`. |
 | **circuit-design-orchestrator** / **behavioral-modeling-orchestrator** / **custom-layout-orchestrator** / **em-modeling-orchestrator** | Reads the open `fix_request`; sets `status=claimed`; the circuit servicer re-sizes/re-tops the circuit, the modeling servicer re-authors/re-validates the behavioral model, the layout servicer repairs the layout (DRC/LVS/parasitic), the em servicer re-solves the passive and republishes the `em` block; sets `status=fixed` with `circuit_response`; terminates. The servicer is chosen by the entry's `route_to` hint (default `circuit-design`). |
-| **pipeline-orchestrator** | Detects open entries; assigns a `pipeline_session_id`; dispatches the chosen servicer (circuit-design, behavioral-modeling, custom-layout, or em-modeling) then re-validation in sequence; enforces a configurable cap (default 3, via `pipeline_config.max_cross_domain_iterations`); archives resolved entries on signoff; escalates via `pending_approval` if cap exceeded. |
+| **analog-pipeline-orchestrator** | Detects open entries; assigns a `pipeline_session_id`; dispatches the chosen servicer (circuit-design, behavioral-modeling, custom-layout, or em-modeling) then re-validation in sequence; enforces a configurable cap (default 3, via `pipeline_config.max_cross_domain_iterations`); archives resolved entries on signoff; escalates via `pending_approval` if cap exceeded. |
 
 ## Domain Rules
 
@@ -75,11 +75,11 @@ All entries in `design_state.fix_requests[]` must conform to this schema:
 ```
 
 `route_to` is **optional** (default `circuit-design` when absent) — it names the servicer the
-pipeline-orchestrator dispatches: `behavioral-modeling` for a model fault (RNM/cosim divergence
+analog-pipeline-orchestrator dispatches: `behavioral-modeling` for a model fault (RNM/cosim divergence
 indicting the model), `custom-layout` for a physical fault (DRC/LVS from physical-verification,
 or parasitic reduction from post-layout/extraction), `em-modeling` for a passive fault (an
 rf-design-detected passive shortfall — low Q / under-spec SRF — that needs an automated EM
-re-solve), or `circuit-design` for a circuit fault. Producers set it; the pipeline-orchestrator
+re-solve), or `circuit-design` for a circuit fault. Producers set it; the analog-pipeline-orchestrator
 reads it. Omitting it preserves the legacy circuit-design routing.
 
 The RF emphasis tier is wired into this loop: `rf-design-orchestrator` is a producer. An RF spec
@@ -120,8 +120,8 @@ republished Touchstone / fitted-model artifacts):
 ### Ownership rules
 
 - The chosen servicer (`circuit-design-orchestrator` by default, or `behavioral-modeling-orchestrator` when `route_to: behavioral-modeling`, or `custom-layout-orchestrator` when `route_to: custom-layout`, or `em-modeling-orchestrator` when `route_to: em-modeling`) owns the `open→claimed` and `claimed→fixed|abandoned` transitions.
-- Only the `pipeline-orchestrator` sets `cross_domain_iteration_count`, `pipeline_session_id`, `pipeline_config`, and moves resolved entries to `archive_fix_requests[]`.
-- Domain orchestrators **may** set `pending_approval` exclusively with `type: "checkpoint"` at their own sign-off stage; `type: "escalation"` remains the sole responsibility of the `pipeline-orchestrator`.
+- Only the `analog-pipeline-orchestrator` sets `cross_domain_iteration_count`, `pipeline_session_id`, `pipeline_config`, and moves resolved entries to `archive_fix_requests[]`.
+- Domain orchestrators **may** set `pending_approval` exclusively with `type: "checkpoint"` at their own sign-off stage; `type: "escalation"` remains the sole responsibility of the `analog-pipeline-orchestrator`.
 - `approved_checkpoints[]` is written by the user (or by an orchestrator executing an explicit approval instruction) and read by all orchestrators.
 - All agents may append to `fix_request.history[]` but must not overwrite each other's entries.
 
@@ -138,7 +138,7 @@ soon as the count is equal to or greater than the cap:
   "pending_approval": {
     "type": "escalation",
     "stage": null,
-    "agent": "pipeline-orchestrator",
+    "agent": "analog-pipeline-orchestrator",
     "reason": "resource_limit: fix_request loop reached 3 cross-domain iterations — relax the spec, raise the cap, or accept current QoR",
     "fix_request_id": "<id>",
     "last_summary": "<last circuit_response.diff_summary>",
@@ -149,7 +149,7 @@ soon as the count is equal to or greater than the cap:
 
 The user reviews the escalation, manually adjusts the circuit/spec, then clears
 `pending_approval` (set to `null`) and resets `cross_domain_iteration_count` to 0 before
-re-invoking the pipeline-orchestrator. Optionally raise `max_cross_domain_iterations`.
+re-invoking the analog-pipeline-orchestrator. Optionally raise `max_cross_domain_iterations`.
 
 ### Pipeline session fields
 
@@ -334,7 +334,7 @@ failure-driven `pending_approval` (type `escalation`).
 
 ### Programmatic branching on standardized history[] fields
 
-After a domain orchestrator completes, the pipeline-orchestrator reads the terminal
+After a domain orchestrator completes, the analog-pipeline-orchestrator reads the terminal
 `history[]` entry to decide retry/escalate without string-parsing prose. Decision table
 (evaluated in order):
 
@@ -352,7 +352,7 @@ After a domain orchestrator completes, the pipeline-orchestrator reads the termi
 
 Programmatic branches must read structured fields — do not re-derive intent from `reason`.
 
-### Dispatch pattern (pipeline-orchestrator)
+### Dispatch pattern (analog-pipeline-orchestrator)
 
 Sequential dispatch — never parallel:
 1. **Servicer** (fix the fault) — block until complete. Choose by the entry's `route_to` hint:

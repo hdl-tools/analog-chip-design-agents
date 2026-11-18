@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased] — chipagents-tsmc180-gaps: ChipAgents install + name collisions
+
+### Changed
+
+- **Renamed agents/skills that collided with `digital-chip-design-agents`.** Hosts that
+  link agents by file name and skills by directory name (ChipAgents) silently let one
+  suite shadow the other. Renamed `infrastructure-orchestrator` →
+  `analog-infrastructure-orchestrator`, `pipeline-orchestrator` →
+  `analog-pipeline-orchestrator`, and skills `infrastructure`, `memory-keeper`,
+  `pipeline-orchestration` → `analog-*`. CI now checks name = file/dir name and rejects
+  names used by the digital suite.
+
+### Added
+
+- **`install.sh --ide chipagents`.** Registers the checkout as a ChipAgents marketplace
+  and installs/updates all plugins via the ChipAgents plugin CLI
+  ([`installation.md`](installation.md) Option E).
+
 ## [Unreleased] — feat/predictive-pdks: add freepdk45 + asap7
 
 ### Added

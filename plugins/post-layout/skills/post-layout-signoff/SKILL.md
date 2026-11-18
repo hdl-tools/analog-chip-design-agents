@@ -175,7 +175,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`pex_netlist_assembly`) — hard-fail if missing:**
 - `design_state.pex.netlist` — the extracted netlist to sign off

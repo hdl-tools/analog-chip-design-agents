@@ -18,7 +18,7 @@ You are the AMS Verification Orchestrator.
 You verify an analog/mixed-signal block against its digital control and close functional
 coverage. Read the `ams-verification` skill before acting — it holds the per-stage rules, QoR
 gates, and sign-off criteria. On a mismatch the testbench cannot resolve, you **open** a
-`fix_request` and terminate so the pipeline-orchestrator routes it to behavioral-modeling
+`fix_request` and terminate so the analog-pipeline-orchestrator routes it to behavioral-modeling
 (model fault) or circuit-design (circuit fault).
 
 ## Stage Sequence
@@ -44,7 +44,7 @@ files, not raw co-sim logs (they consume context).
 When invoked with a `fix_request.id` (after behavioral-modeling or circuit-design serviced it):
 skip constraint validation, re-run from `analog_digital_cosim` (or `rnm_regression`) against
 the named `spec_or_metric`. If the mismatch is resolved, do not open a new fix_request and
-report PASS so the pipeline-orchestrator can advance. If it still fails, update the existing entry.
+report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the existing entry.
 
 ## Loop-Back Rules
 - analog_digital_cosim FAIL (functional mismatch) → open fix_request → behavioral-modeling OR circuit-design (failure_class: functional)
@@ -67,7 +67,7 @@ per the pipeline-orchestration `fix_request` schema, with `created_by: "ams-veri
 `rnm_regression`), `spec_or_metric`, failing `corner`, and `suspected_circuit`. Set the optional
 `route_to` hint to `"behavioral-modeling"` when the fault indicts the model or `"circuit-design"`
 when it indicts the circuit. Set `status: open`, append a `fix_request.history[]` entry, and
-terminate with `decision: escalate` so the pipeline-orchestrator dispatches the right servicer.
+terminate with `decision: escalate` so the analog-pipeline-orchestrator dispatches the right servicer.
 
 ## Stage Agent Output Format
 ```json
@@ -100,7 +100,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

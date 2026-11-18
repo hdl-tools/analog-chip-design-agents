@@ -1,5 +1,5 @@
 ---
-name: memory-keeper
+name: analog-memory-keeper
 description: >
   Distil append-only experiences.jsonl run records into per-domain knowledge.md summaries
   for the analog design agents. Use after enough runs accumulate to merge new convergence
@@ -14,7 +14,7 @@ allowed-tools: Read, Write, Bash
 
 ## Invocation
 
-Invoke as `/analog-design-infrastructure:memory-keeper --domain <domain>` (or `--all`).
+Invoke as `/analog-design-infrastructure:analog-memory-keeper --domain <domain>` (or `--all`).
 This skill runs the distillation helper, reviews the candidate patterns, and updates the
 relevant `<domain>/knowledge.md` under the resolved memory root — it does **not** spawn an
 orchestrator. Pass `--init` (runs `memory_root.py --init`) to resolve and seed the central
@@ -36,7 +36,7 @@ The in-repo `memory/` tree is the version-controlled **seed**: on first resoluti
 `<domain>/knowledge.md` is copied into the central root if absent (never overwriting accumulated
 data; runtime `experiences.jsonl`/`run_state.md` are never seeded). Orchestrators resolve this same
 root at session start and use it as `<MEM>` for every read/write. Print it with
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py` (add `--init` to seed +
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py` (add `--init` to seed +
 migrate + report). Per-project scoping: `export CHIP_DESIGN_MEMORY_ROOT="$PWD/memory"`.
 
 ## Purpose

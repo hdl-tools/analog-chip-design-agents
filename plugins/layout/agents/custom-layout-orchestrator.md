@@ -38,12 +38,12 @@ fall back to `wrap-magic.sh` / `wrap-klayout.sh` then direct execution. Read sum
 files, not raw GDS dumps.
 
 ## Fix-Request Servicing Mode
-When invoked with a `fix_request.id` in the prompt (routed here by the pipeline-orchestrator
+When invoked with a `fix_request.id` in the prompt (routed here by the analog-pipeline-orchestrator
 with `route_to: custom-layout`):
 1. Read the entry from `design_state.fix_requests[]`; set `status: open→claimed` (append a `fix_request.history[]` entry).
 2. Skip constraint validation and checkpoint gates (these gate forward progress, not repair).
 3. Re-enter at `analog_routing` (or `analog_placement` if the fault is placement/matching, or `layout_finishing` for antenna/density), targeting the `spec_or_metric` / violation named in the entry.
-4. On success, set `status: claimed→fixed`, populate `fix_request.circuit_response` (an object with `fixed_at`, `diff_summary`, `files_changed`), and terminate so the pipeline-orchestrator can re-validate via physical-verification (or post-layout).
+4. On success, set `status: claimed→fixed`, populate `fix_request.circuit_response` (an object with `fixed_at`, `diff_summary`, `files_changed`), and terminate so the analog-pipeline-orchestrator can re-validate via physical-verification (or post-layout).
 
 ## Loop-Back Rules
 - layout_check FAIL (geometry/spacing)        → analog_routing    (max 3×)
@@ -85,7 +85,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

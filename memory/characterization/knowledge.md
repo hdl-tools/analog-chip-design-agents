@@ -1,7 +1,7 @@
 # Characterization — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:memory-keeper --domain characterization`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:analog-memory-keeper --domain characterization`).
 
 ## Known Failure Patterns & Fixes
 
@@ -44,4 +44,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper` from `experiences.jsonl`: `lib_arcs`, `char_error_pct`, `corners_covered`.)_
+_(Populated by `analog-memory-keeper` from `experiences.jsonl`: `lib_arcs`, `char_error_pct`, `corners_covered`.)_

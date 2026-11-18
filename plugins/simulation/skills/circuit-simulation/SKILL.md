@@ -35,7 +35,7 @@ Before executing or advising on **any** stage, read the following if they exist:
 Verify an analog block's electrical specifications across the full PVT + mismatch space and
 close Monte-Carlo yield. Eight stages with explicit QoR gates. On a spec violation that the
 testbench cannot resolve, this domain opens a `fix_request` routed to circuit-design by the
-pipeline-orchestrator.
+analog-pipeline-orchestrator.
 
 ---
 
@@ -217,7 +217,7 @@ pipeline-orchestrator.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`testbench_setup`) — hard-fail if missing:**
 - `constraints.supply.vdd_v`

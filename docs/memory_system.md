@@ -12,14 +12,14 @@ fields, and the atomic-write protocol, see [`memory/README.md`](../memory/README
 ## Memory Root Resolution
 
 The active root is resolved by
-[`plugins/infrastructure/skills/memory-keeper/memory_root.py`](../plugins/infrastructure/skills/memory-keeper/memory_root.py)
+[`plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`](../plugins/infrastructure/skills/analog-memory-keeper/memory_root.py)
 — the single source of truth shared by orchestrators, `distill.py`, and `tools/qor_trends.py` —
 in priority order: (1) an explicit `--memory-root`/`--memory-dir`, (2) `$CHIP_DESIGN_MEMORY_ROOT`,
 (3) the central default `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`
 (`analog` and `digital` use separate subdirs), (4) the in-repo `memory/` seed as a fallback. On
 first resolution each `<domain>/knowledge.md` seed is copied into the central root if absent
 (accumulated data is never overwritten; runtime files are never seeded). Print the resolved path
-with `python3 plugins/infrastructure/skills/memory-keeper/memory_root.py` (add `--init` to seed +
+with `python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py` (add `--init` to seed +
 migrate). Below, `<MEM>` denotes the resolved root. Per-project scoping:
 `export CHIP_DESIGN_MEMORY_ROOT="$PWD/memory"`.
 
@@ -33,7 +33,7 @@ migrate). Below, `<MEM>` denotes the resolved root. Per-project scoping:
 | **Tier 2 — Distilled knowledge** | `<MEM>/<domain>/knowledge.md` | Markdown | Human- and agent-readable summary of failure patterns, successful tool flags, and PDK/device quirks. Seeded per domain and read by every orchestrator at session start. |
 
 Tier 1 is the **append-only evidence**; Tier 2 is the **curated wisdom** distilled from it.
-The two are linked by the `memory-keeper` skill, which periodically folds new patterns from
+The two are linked by the `analog-memory-keeper` skill, which periodically folds new patterns from
 the JSONL log into `knowledge.md`.
 
 A third helper file, `<MEM>/<domain>/run_state.md`, records the active run's identity
@@ -78,7 +78,7 @@ with its own subdirectory and seeded `knowledge.md`:
 Each domain records domain-appropriate `key_metrics` — e.g. `circuit` tracks `dc_gain_db`,
 `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`; `rf` tracks `nf_db`, `gain_db`,
 `iip3_dbm`, `phase_noise_dbc_hz`. The authoritative field list per domain lives in
-[`plugins/infrastructure/skills/memory-keeper/distill.py`](../plugins/infrastructure/skills/memory-keeper/distill.py)
+[`plugins/infrastructure/skills/analog-memory-keeper/distill.py`](../plugins/infrastructure/skills/analog-memory-keeper/distill.py)
 (`METRIC_FIELDS`).
 
 ### Infrastructure memory is opt-in
@@ -94,15 +94,15 @@ fingerprint and a `tool_versions` map.
 ## Distilling Knowledge (Tier 1 → Tier 2)
 
 As runs accumulate, fold new issue/fix patterns and tool flags back into `knowledge.md` with
-the `memory-keeper` skill:
+the `analog-memory-keeper` skill:
 
 ```text
-/analog-design-infrastructure:memory-keeper --domain circuit
-/analog-design-infrastructure:memory-keeper --all --min-records 10
+/analog-design-infrastructure:analog-memory-keeper --domain circuit
+/analog-design-infrastructure:analog-memory-keeper --all --min-records 10
 ```
 
 The skill runs
-[`distill.py`](../plugins/infrastructure/skills/memory-keeper/distill.py), which reads the
+[`distill.py`](../plugins/infrastructure/skills/analog-memory-keeper/distill.py), which reads the
 JSONL records, computes metric ranges (min/median/max/latest), surfaces candidate issue/fix
 pairs and tool flags, and **merges** them into `knowledge.md` without discarding still-valid
 content. It skips domains below the `--min-records` threshold (default 5). `experiences.jsonl`
@@ -135,6 +135,6 @@ all domain boundaries. Its schema is documented in
 
 - [`memory/README.md`](../memory/README.md) — full experience-record schema, per-domain
   `key_metrics` table, directory layout, and atomic-write protocol
-- [`plugins/infrastructure/skills/memory-keeper/SKILL.md`](../plugins/infrastructure/skills/memory-keeper/SKILL.md)
+- [`plugins/infrastructure/skills/analog-memory-keeper/SKILL.md`](../plugins/infrastructure/skills/analog-memory-keeper/SKILL.md)
   — distillation skill specification
 - [`docs/design_state_schema.md`](design_state_schema.md) — shared cross-orchestrator state

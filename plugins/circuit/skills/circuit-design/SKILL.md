@@ -218,7 +218,7 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`topology_selection`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — supply for headroom budgeting

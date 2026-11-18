@@ -38,7 +38,7 @@ Large Monte-Carlo (thousands of points) runs via Bash + Xyce; read the summary f
 When invoked with a `fix_request.id` (after circuit-design serviced it): skip constraint
 validation, re-run from `corner_analysis` (or the failing analysis) against the named
 `spec_or_metric` + `corner`. If the spec now passes, do not open a new fix_request and report
-PASS so the pipeline-orchestrator can advance. If it still fails, update the existing entry.
+PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the existing entry.
 
 ## Loop-Back Rules
 - dc_op FAIL (non-convergence)              → testbench_setup (clean options)  (max 2×) → escalate (failure_class: convergence)
@@ -57,7 +57,7 @@ On an unresolved spec or yield violation, append an entry to `design_state.fix_r
 per the pipeline-orchestration `fix_request` schema, with `created_by: "circuit-simulation-orchestrator"`,
 `failure_class: spec_violation | yield`, `retry_strategy: refine`, the `analysis_name`,
 `spec_or_metric`, failing `corner`, and `suspected_circuit`. Set `status: open`, append a
-`fix_request.history[]` entry, and terminate with `decision: escalate` so the pipeline-orchestrator
+`fix_request.history[]` entry, and terminate with `decision: escalate` so the analog-pipeline-orchestrator
 dispatches circuit-design.
 
 ## Stage Agent Output Format
@@ -91,7 +91,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 

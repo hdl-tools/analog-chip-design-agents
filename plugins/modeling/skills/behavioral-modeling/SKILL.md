@@ -215,7 +215,7 @@ signed off when it is both **accurate** (vs a SPICE reference) and **faster** th
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`model_planning`) — hard-fail if missing:**
 - at least one spec to model — a non-null `constraints.specs`/`rf_specs` entry, or an explicit

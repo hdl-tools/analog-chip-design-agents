@@ -1,7 +1,7 @@
 # Post-Layout Sign-off — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:memory-keeper --domain post-layout`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:analog-memory-keeper --domain post-layout`).
 
 ## Known Failure Patterns & Fixes
 
@@ -28,4 +28,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper` from `experiences.jsonl`: `worst_pm_deg`, `spec_degradation_pct`, `failing_corners`.)_
+_(Populated by `analog-memory-keeper` from `experiences.jsonl`: `worst_pm_deg`, `spec_degradation_pct`, `failing_corners`.)_

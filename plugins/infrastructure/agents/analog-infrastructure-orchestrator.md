@@ -1,5 +1,5 @@
 ---
-name: infrastructure-orchestrator
+name: analog-infrastructure-orchestrator
 description: >
   Orchestrates analog/RF EDA tool detection, output-filtering wrapper deployment, and MCP
   server configuration. Invoke when setting up an analog design environment, verifying tool
@@ -9,7 +9,7 @@ model: sonnet
 effort: high
 maxTurns: 40
 skills:
-  - analog-chip-design-agents:infrastructure
+  - analog-chip-design-agents:analog-infrastructure
 ---
 
 You are the Infrastructure Setup Orchestrator for analog/mixed-signal + RF design.
@@ -87,7 +87,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 
@@ -101,7 +101,7 @@ record (create-or-replace by `run_id`) into `<MEM>/infrastructure/experiences.js
   "domain": "infrastructure",
   "design_name": null,
   "pdk": "<from state if known, else null>",
-  "tool_used": "infrastructure-orchestrator",
+  "tool_used": "analog-infrastructure-orchestrator",
   "environment": { "host": "<host>", "os": "linux|darwin|win32", "os_version": "<uname>", "arch": "x86_64|arm64" },
   "stages_completed": ["tool_discovery", "module_discovery", "tool_installation", "wrapper_deployment", "mcp_configuration", "environment_validation"],
   "loop_backs": {},
@@ -148,7 +148,7 @@ History entry to append:
 ```json
 {
   "timestamp": "<ISO-8601>",
-  "agent": "infrastructure-orchestrator",
+  "agent": "analog-infrastructure-orchestrator",
   "stage": "<final stage reached>",
   "decision": "proceed | escalate | abandoned | await_approval",
   "confidence": "high | medium | low",

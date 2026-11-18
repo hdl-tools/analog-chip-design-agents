@@ -41,7 +41,7 @@ the raw sweep waveforms (raw output consumes context).
 ## Re-validation / Fix-Request Mode
 When invoked with a `fix_request.id` (a prior session asked the user to route a design gap and it
 was serviced): skip constraint validation, re-run from `char_setup` against the refined macro. If
-the `.lib` now validates, report PASS so the pipeline-orchestrator can advance; otherwise escalate.
+the `.lib` now validates, report PASS so the analog-pipeline-orchestrator can advance; otherwise escalate.
 
 ## Loop-Back Rules
 - model_validation FAIL (error over budget) → loop_back_to:char_setup (densify grid / fix measurement) (max 2×)
@@ -99,7 +99,7 @@ variable, (3) the central default
 `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
 `memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
 read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
+`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
 skill's "Memory Root Resolution" section.
 
 
