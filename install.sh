@@ -568,6 +568,11 @@ if [[ -n "${SEL[chipagents]:-}" ]]; then
       chipagents plugin install "$plugin@analog-chip-design-agents" && \
         chipagents plugin update "$plugin@analog-chip-design-agents" >/dev/null 2>&1 || true
     done
+    # ChipAgents rejects Claude model aliases in agent profiles (it takes small|medium|large).
+    CA_STORE="${CHIPAGENTS_HOME:-$HOME/.chipagents}/plugins/plugins/analog-chip-design-agents"
+    find "$CA_STORE" -path '*/agents/*.md' -exec sed -i -E \
+      '1,20{s/^model: *haiku$/model: small/;s/^model: *sonnet$/model: medium/;s/^model: *opus$/model: large/}' {} + \
+      2>/dev/null || echo "  [warn] could not normalise agent model names under $CA_STORE"
     python3 "$REPO_DIR/plugins/infrastructure/skills/analog-memory-keeper/memory_root.py" --init || \
       echo "  [skip] could not seed memory root; run memory_root.py --init manually."
     echo "  Done. Run /reload in an open ChipAgents session."

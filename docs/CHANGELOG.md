@@ -14,6 +14,10 @@
 
 ### Fixed (r2 dispatch 1, G21-G23)
 
+- **ChipAgents dropped every analog agent profile (G24).** ChipAgents takes
+  `model: small|medium|large`; `install.sh --ide chipagents` now maps the Claude aliases
+  (haiku/sonnet/opus) in the installed copies, so all 16 orchestrators load again.
+
 - **Wrapper not found after install (G21).** `install.sh` / `install.mjs` link
   `wrap-tool` into `${ANALOG_AGENTS_BIN:-~/.local/bin}`; all orchestrators call `wrap-tool`
   (absolute path in `compute.wrapper`) instead of a repo-relative path, and must escalate
