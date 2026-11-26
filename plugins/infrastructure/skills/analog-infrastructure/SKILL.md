@@ -89,14 +89,14 @@ validate the environment before any domain orchestrator begins work.
 | `mcp-openvaf.json` | OpenVAF Verilog-A compile | seconds |
 | `mcp-openems.json` | openEMS short solve | minutes (set TOOL_TIMEOUT_S) |
 
-The adapter is `plugins/infrastructure/tools/mcp-adapter.py`.
+The adapter is `mcp-adapter.py` in the installed wrapper directory (`wrapper_dir`, next to `wrap-tool.py`).
 
 ### Tier 2: Interactive session MCP servers (stateful, query-based)
 | MCP config | Tool | Exposed tools |
 |------------|------|---------------|
 | `mcp-ngspice-session.json` | ngspice interactive control | `load_netlist`, `run_analysis`, `measure`, `alter_param`, `run_corner`, `close` |
 
-The adapter is `plugins/infrastructure/tools/mcp-session-adapter.py`.
+The adapter is `mcp-session-adapter.py` in the installed wrapper directory (`wrapper_dir`).
 
 ### Full-flow / long EM solves — do NOT use MCP
 Large Monte-Carlo sweeps and 3D EM solves run for tens of minutes to hours and write
@@ -126,14 +126,35 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
    from the user/site. Listing queues (`bqueues -w`, `sinfo -s`, `qconf -sql`) is for reference
    only; never pick a queue by name heuristics. With `required: true` and no queue for a class
    and no `default`: FAIL and escalate.
-5. `job_shell`: submit one trivial probe job (`echo $0`); if the farm job shell is not bash
-   (e.g. csh), set `job_shell: "bash"` so jobs run as `bash <script>`. Set `job_group` only when
-   the user/site names one.
-6. Write `pipeline_config.compute` to `design_state.json` before `tool_discovery`.
+5. `job_shell`: if the farm job shell is not bash (e.g. csh), set `job_shell: "bash"` so jobs
+   run as `bash <script>`. Set `job_group` only when the user/site names one.
+6. `job_setup`: the shell line the job runs before the tool when the farm host does not inherit
+   the tool environment (e.g. `. /abs/run/setup/env.sh`); else null.
+7. `submit`: null for a stock scheduler. When the site client rejects the built-in blocking
+   flags (LSF `bsub -K`, Slurm `sbatch --wait`, SGE `qsub -sync y`), set the site's blocking
+   submit argv, for example `["bsub", "-K", "2", "-q", "{queue}", "-o", "{log}", "-e", "{log}"]`
+   (an RS/LSF variant whose `-K` takes a count). Placeholders: `{queue}` `{log}` `{job_group}`
+   `{name}`; the job script is appended.
+8. `wrapper`: `readlink -f "$(command -v wrap-tool)"`. `wrap-tool` is put on PATH by the suite's
+   `install.sh`; if it is missing, FAIL and escalate (re-run `install.sh`). Never write a
+   substitute wrapper or submit script.
+9. Write exactly this object (keys and value types) to `design_state.json`
+   `.pipeline_config.compute`, not to a top-level `compute`, before `tool_discovery`:
+   ```json
+   {"scheduler": "lsf", "required": true, "local_fallback": false,
+    "queues": {"spice": "<q>", "rf_spice": "<q>", "pv": "<q>", "pex": "<q>", "layout": "<q>", "default": "<q>"},
+    "job_shell": "bash", "job_group": null, "job_setup": null, "submit": null,
+    "wrapper": "/abs/path/wrap-tool.py"}
+   ```
+   Queue keys are tool classes (`class` in `tool-profiles.json`), never tool names; a tool
+   whose class needs a different queue than its default gets `--class` at the call site.
+10. Gate: `wrap-tool --check` must print `"ok": true`; then probe the farm with
+    `wrap-tool --farm --stage compute_discovery -- hostname` (exit 0 and a non-null `job.id`).
+    On errors fix the object per the messages (e.g. set `submit`) and re-check.
 
 ### QoR Metrics to Evaluate
 - `scheduler`: detected scheduler (`none` allowed when `required` is false)
-- probe job round-trip OK (when a scheduler is set)
+- `wrap-tool --check` ok; probe job round-trip OK with a job id (when a scheduler is set)
 
 ### Output Required
 - `pipeline_config.compute` in `design_state.json`; `compute` object in `tool-status.json`
@@ -214,11 +235,15 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
 ## Stage: wrapper_deployment
 
 ### Domain Rules
-1. Deploy the wrapper scripts to `plugins/infrastructure/tools/` and `chmod +x` each; on permission denied, FAIL and escalate with `sudo chmod +x`. The generic `wrap-tool.py` and `tool-profiles.json` must sit together; every found tool is run through it (the `wrap-<oss>.sh` scripts remain the local MCP back ends).
+1. The wrappers ship with the suite; nothing is written here. Resolve the installed directory
+   `T=$(dirname "$(readlink -f "$(command -v wrap-tool)")")` and check that `$T/wrap-tool.py`,
+   `$T/tool-profiles.json`, the `wrap-<oss>.sh` local MCP back ends and the MCP adapters are
+   present and executable; if not, FAIL and escalate (re-run `install.sh`). Every found tool is
+   run through `wrap-tool`. Record `$T` as `wrapper_dir` in `tool-status.json`.
    For each found tool record the profile `wrap-tool.py` resolves (`--profile`, else the lower-cased command basename). A tool that resolves to `generic` gets a profile in a site file named by `WRAP_TOOL_PROFILES` (same fields as `tool-profiles.json`: `class`, `errors`, `warnings`, `nonconv`, `measures`, `ints`, `bools`, `fail_if_*`, `warn_if_zero`, `require`, `arg_profiles`, `extends`); write it under the run's infra dir and record its path in `tool-status.json`. Never write a per-tool wrapper script.
 2. Every wrapper must emit JSON conforming to the schema below regardless of exit code, and must handle a missing tool gracefully (`status: "FAIL"`).
 3. Never suppress the tool's original exit code.
-4. `wrap-tool.py --farm [--stage S] [--profile P] [--class C] [--report F] -- <cmd> [args...]`
+4. `wrap-tool --farm [--stage S] [--profile P] [--class C] [--report F] -- <cmd> [args...]`
    (or `FARM=1`; implied when `compute.required` is true and `local_fallback` is not) submits
    the run as one blocking job per `pipeline_config.compute` (LSF `bsub -K`, Slurm
    `sbatch --wait`, SGE `qsub -sync y`; queue from the profile's `class`, `--class`
@@ -243,7 +268,7 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
 `summary` carries tool-specific metrics (e.g. ngspice/adice: measured specs + convergence; spectre: completion + error/warning counts; magic/klayout: DRC/LVS counts; calibre: mode, results, `rulechecks_executed` (WARN at 0 — deck switches unset), `lvs_result`; starrc/quantus: error/warning counts; openvaf: compile status; openEMS: S-param/passivity). Farm runs add `"job": {id, stage, tool, queue, submitted, state, rc, log}`.
 
 ### Output Required
-- Executable wrapper scripts in `plugins/infrastructure/tools/`
+- `wrapper_dir` and per-tool `profile` in `tool-status.json`; site profile file (if any) under the run's infra dir
 
 ---
 
@@ -259,7 +284,7 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
 ### Output Required
 - Batch MCP configs in `plugins/infrastructure/mcp/` (`mcp-ngspice.json`, `mcp-xyce.json`, `mcp-magic.json`, `mcp-klayout.json`, `mcp-netgen.json`, `mcp-openvaf.json`, `mcp-openems.json`)
 - Session MCP config (`mcp-ngspice-session.json`)
-- Adapter scripts present in `plugins/infrastructure/tools/` (`mcp-adapter.py`, `mcp-session-adapter.py`)
+- Adapter scripts present in `wrapper_dir` (`mcp-adapter.py`, `mcp-session-adapter.py`)
 - Printed snippets with resolved absolute paths
 
 ---

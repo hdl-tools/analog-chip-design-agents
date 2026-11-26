@@ -38,7 +38,7 @@ compute_discovery → tool_discovery → module_discovery → tool_installation 
 - Siemens Calibre / Symphony / AFS / Solido; Keysight ADS; Ansys HFSS; Sonnet
 - ADICE (`adice5` / `adice`)
 
-Any tool, open-source or proprietary, runs through the generic wrapper `wrap-tool.py`
+Any tool, open-source or proprietary, runs through the suite's generic wrapper `wrap-tool`
 (local or one farm job, JSON summary); parsing comes from `tool-profiles.json` (built-in
 profiles include ADICE, Spectre, Calibre, StarRC, Quantus, ngspice, Xyce). Record each found
 tool's profile; a tool that resolves to `generic` needs a site profile (`WRAP_TOOL_PROFILES`),
@@ -50,9 +50,12 @@ not a new script. Proprietary tools get no MCP config (long batch jobs; see the 
 ## Compute
 
 Read `pipeline_config.compute` (jq projection) before any tool run.
-- Run every EDA tool through the generic wrapper `plugins/infrastructure/tools/wrap-tool.py`,
-  from the stage's scratch directory (some tools write side files into the cwd):
-  `wrap-tool.py --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
   It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
   `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
   the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
@@ -66,16 +69,21 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   `local_fallback` is false (the wrapper refuses).
 - Light post-processing (parsing, plotting, python models) may run locally.
 
-This orchestrator writes `pipeline_config.compute` in `compute_discovery`; from then on the
-version probes of `tool_discovery`/`environment_validation` follow this section.
+This orchestrator writes `pipeline_config.compute` in `compute_discovery`, always the first
+stage; from then on the version probes of `tool_discovery`/`environment_validation` follow this
+section. `compute_discovery` passes only when `wrap-tool --check` prints `"ok": true` and a
+`wrap-tool --farm --stage compute_discovery -- hostname` probe returns exit 0 with a `job.id`
+(when a scheduler is set); no later stage starts before that.
 
 ## Loop-Back Rules
 - compute_discovery FAIL (`required: true`, no scheduler client or no queue for a tool class and no `default`) → escalate (`resource_limit`); ask for the queues, never guess them
+- compute_discovery FAIL (`wrap-tool --check` errors, or the probe job fails) → fix `pipeline_config.compute` per the reported errors (e.g. set `submit` for a site scheduler's own blocking flags) and re-run, max 2×; then escalate
+- compute_discovery FAIL (`wrap-tool` not on PATH) → escalate: re-run the suite's `install.sh`; never write a substitute wrapper
 - tool_installation FAIL (python3 missing)                       → escalate immediately (python3 required for all wrappers)
 - module_discovery WARN (module system not found)                → proceed (module system is optional)
 - environment_validation FAIL (critical tool MISSING)            → tool_installation (max 2×)
 - environment_validation WARN (critical tool MISSING_LOAD_MODULE)→ escalate: source load-modules.sh and re-run
-- wrapper_deployment FAIL (permission denied)                    → escalate with `sudo chmod +x plugins/infrastructure/tools/*.sh`
+- wrapper_deployment FAIL (`wrap-tool` not executable)           → escalate: `chmod +x "$(readlink -f "$(command -v wrap-tool)")"`
 
 ## Stage Agent Output Format
 ```json
@@ -105,7 +113,7 @@ version probes of `tool_discovery`/`environment_validation` follow this section.
 2. Enforce loop-back rules strictly — do not proceed past a FAIL.
 3. If max iterations exceeded: stop, present full state and an escalation report.
 4. Never auto-run per-tool install scripts — present them; each MISSING tool gets its own `install-<toolname>.sh` in `install-missing-tools/`.
-5. On completion: confirm `tool-manifest.json` written, wrappers executable, `mcp-adapter.py` + `mcp-session-adapter.py` present, and all MCP snippets written with resolved absolute paths and printed.
+5. On completion: confirm `tool-manifest.json` written, `wrap-tool --check` ok, `pipeline_config.compute.wrapper` set, the suite's `mcp-adapter.py` + `mcp-session-adapter.py` (next to the real `wrap-tool.py`) present, and all MCP snippets written with resolved absolute paths and printed. Never write wrapper, adapter or submit scripts into the run directory.
 6. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema); derive `retry_strategy` from `failure_class` (`none ⇒ none`). `constraint_ref: null` (infrastructure is constraint-independent).
 7. Checkpoint gate (at `environment_validation` only): if `"environment_validation"` is in `pipeline_config.checkpoints` and not approved, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `environment.signoff=true`.
 8. Infrastructure memory (opt-in — default off): persist to `<MEM>/analog-infrastructure/` only when `design_state.pipeline_config.track_infrastructure == true` or invoked with `--track-memory`; otherwise skip all `<MEM>/analog-infrastructure/` I/O.

@@ -42,9 +42,12 @@ then direct execution. Read summary/measure files, not raw compile logs.
 ## Compute
 
 Read `pipeline_config.compute` (jq projection) before any tool run.
-- Run every EDA tool through the generic wrapper `plugins/infrastructure/tools/wrap-tool.py`,
-  from the stage's scratch directory (some tools write side files into the cwd):
-  `wrap-tool.py --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
   It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
   `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
   the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and

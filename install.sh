@@ -573,3 +573,14 @@ if [[ -n "${SEL[chipagents]:-}" ]]; then
     echo "  Done. Run /reload in an open ChipAgents session."
   fi
 fi  # end ChipAgents block
+
+# ── Generic EDA wrapper on PATH (every target; agents call `wrap-tool`) ─────────
+WRAP_BIN="${ANALOG_AGENTS_BIN:-$HOME/.local/bin}"
+mkdir -p "$WRAP_BIN"
+ln -sfn "$REPO_DIR/plugins/infrastructure/tools/wrap-tool.py" "$WRAP_BIN/wrap-tool"
+echo ""
+echo "  [OK] $WRAP_BIN/wrap-tool -> $REPO_DIR/plugins/infrastructure/tools/wrap-tool.py"
+case ":$PATH:" in
+  *":$WRAP_BIN:"*) ;;
+  *) echo "  [WARN] $WRAP_BIN is not on PATH; add it so agents can run wrap-tool." ;;
+esac

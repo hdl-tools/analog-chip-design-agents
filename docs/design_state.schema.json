@@ -90,7 +90,10 @@
         "local_fallback": { "type": "boolean" },
         "queues": { "type": "object", "additionalProperties": { "type": "string" } },
         "job_shell": { "type": ["string", "null"] },
-        "job_group": { "type": ["string", "null"] }
+        "job_group": { "type": ["string", "null"] },
+        "job_setup": { "type": ["string", "null"] },
+        "submit": { "type": ["array", "null"], "items": { "type": "string" }, "minItems": 1 },
+        "wrapper": { "type": "string" }
       }
     },
     "job": {

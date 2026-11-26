@@ -12,6 +12,18 @@
   `pipeline-orchestration` → `analog-*`. CI now checks name = file/dir name and rejects
   names used by the digital suite.
 
+### Fixed (r2 dispatch 1, G21-G23)
+
+- **Wrapper not found after install (G21).** `install.sh` / `install.mjs` link
+  `wrap-tool` into `${ANALOG_AGENTS_BIN:-~/.local/bin}`; all orchestrators call `wrap-tool`
+  (absolute path in `compute.wrapper`) instead of a repo-relative path, and must escalate
+  rather than write their own wrapper. The wrapper finds `design_state.json` in a parent dir.
+- **`compute` written off-schema (G22).** `compute_discovery` gives the exact object, and
+  passes only on `wrap-tool --check` ok plus a probe job with a job id.
+- **Site scheduler flags (G23).** `compute.submit` (argv template) replaces the built-in
+  submit flags, e.g. RS/LSF `bsub -K 2`; `compute.job_setup` runs before the tool in the job;
+  RS `Job ID: <n>` is parsed.
+
 ### Added
 
 - **`install.sh --ide chipagents`.** Registers the checkout as a ChipAgents marketplace

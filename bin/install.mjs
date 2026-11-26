@@ -28,6 +28,7 @@ import {
   rmSync,
   mkdirSync,
   cpSync,
+  symlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, resolve, sep } from "node:path";
@@ -148,6 +149,21 @@ function seedMemory() {
     "  [skip] python not found — seed the memory root once with:\n" +
       `         python3 ${resolver} --init`
   );
+}
+
+// ── Generic EDA wrapper on PATH: agents call `wrap-tool` ───────────────────────
+// Linked into the durable payload (the npx package root is a temp dir).
+function linkWrapper() {
+  const bin = process.env.ANALOG_AGENTS_BIN || join(homedir(), ".local", "bin");
+  const target = join(ensureDurablePayload(), "plugins", "infrastructure", "tools", "wrap-tool.py");
+  const link = join(bin, "wrap-tool");
+  mkdirSync(bin, { recursive: true });
+  rmSync(link, { force: true });
+  symlinkSync(target, link);
+  console.log(`\n  [OK] ${link} -> ${target}`);
+  if (!(process.env.PATH || "").split(":").includes(bin)) {
+    console.log(`  [WARN] ${bin} is not on PATH; add it so agents can run wrap-tool.`);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -546,6 +562,7 @@ async function main() {
 
   for (const id of selected) runInstall(id, { global, claudeRequired: false });
   seedMemory();
+  linkWrapper();
   console.log("\nDone.");
 }
 

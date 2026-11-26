@@ -115,7 +115,11 @@ every orchestrator before any tool run (each agent's `## Compute` section):
     "local_fallback": false,            // never run locally if a submit fails
     "queues": { "spice": "<queue>", "pv": "<queue>", "default": "<queue>" },  // free-form tool classes
     "job_shell": "bash",                // wrap each job command (farm login shell may be csh); null = none
-    "job_group": null
+    "job_group": null,
+    "job_setup": null,                  // shell line run in the job before the tool, e.g. ". /abs/setup/env.sh"
+    "submit": null,                     // site blocking-submit argv replacing the built-in flags,
+                                        // e.g. ["bsub","-K","2","-q","{queue}","-o","{log}","-e","{log}"]
+    "wrapper": "/abs/path/wrap-tool.py" // resolved `wrap-tool` (install.sh puts it on PATH)
   },
   "max_hygiene_iterations": 3
 }

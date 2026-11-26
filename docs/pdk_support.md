@@ -70,7 +70,8 @@ tools it ships decks and models for. Treat it as **detect-only** from the suite'
 
 ## Any tool: generic wrapper
 
-`plugins/infrastructure/tools/wrap-tool.py [--farm] [--profile P] -- <cmd> [args...]` runs any
+`wrap-tool [--farm] [--profile P] -- <cmd> [args...]` (`plugins/infrastructure/tools/wrap-tool.py`,
+put on PATH as `wrap-tool` by `install.sh`; `wrap-tool --check` validates `compute`) runs any
 tool locally or as one blocking LSF / Slurm / SGE job per `pipeline_config.compute`, and parses
 the log with a profile from `tool-profiles.json` (default: the lower-cased command basename,
 else `generic`).

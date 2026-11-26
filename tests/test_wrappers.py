@@ -127,6 +127,61 @@ def test_farm_submit_lsf(tmp_path):
     assert job["state"] == "done" and job["rc"] == 0
 
 
+FAKE_RS_BSUB = """# fake RS bsub: -K needs a count; prints 'Job ID: n'; returns the job rc
+[[ $1 == -K && $2 =~ ^[0-9]+$ ]] || { echo "*ERROR*, bsub: expected non-negative integer for -K option."; exit 1; }
+shift 2
+while [[ $# -gt 0 && $1 == -* ]]; do shift 2; done
+echo "Job ID: 97346027, Queue: q1"
+"$@"
+"""
+
+
+def test_submit_template_job_setup_and_parent_state(tmp_path):
+    _exe(tmp_path, "bsub", FAKE_RS_BSUB)
+    _exe(tmp_path, "adice5", 'echo "vripple = $VR"\n')
+    (tmp_path / "env.sh").write_text("export VR=1.5e-3\n")
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+           job_shell="bash", job_setup=f". {tmp_path}/env.sh",
+           submit=["bsub", "-K", "2", "-q", "{queue}", "-o", "{log}"])
+    scratch = tmp_path / "sim" / "tt"
+    scratch.mkdir(parents=True)
+    res, out = _run(["--stage", "closed_loop", "--", "adice5", "-b", "tb.use"], scratch, [tmp_path])
+    assert res.returncode == 0 and out["status"] == "PASS", (res.stderr, out)
+    assert out["summary"]["measures"]["vripple"] == pytest.approx(1.5e-3)
+    assert out["job"]["id"] == "97346027" and out["job"]["queue"] == "q1"
+
+
+def test_rs_tool_failure_is_not_submit_failure(tmp_path):
+    _exe(tmp_path, "bsub", FAKE_RS_BSUB)
+    _exe(tmp_path, "adice5", "exit 3\n")
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+           submit=["bsub", "-K", "2", "-q", "{queue}"])
+    res, out = _run(["--", "adice5"], tmp_path, [tmp_path])
+    assert res.returncode == 3 and out["job"]["state"] == "exit", out
+
+
+def test_check_compute(tmp_path):
+    _exe(tmp_path, "bsub", FAKE_RS_BSUB)
+    (tmp_path / "design_state.json").write_text(json.dumps(
+        {"compute": {"scheduler": "ADI RS", "queues": {"adice5/f10": "adice"}}}))
+    res, out = _run(["--check"], tmp_path, [tmp_path])
+    assert res.returncode == 2 and "top-level `compute`" in out["errors"][0], out
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
+           queues={"adice5": "adice"})
+    res, out = _run(["--check"], tmp_path, [tmp_path])
+    assert res.returncode == 2 and any("no queue for classes" in e for e in out["errors"]), out
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
+           queues={"spice": "adice", "default": "q1"}, submit=["bsub", "-K", "2", "-q", "{queue}"])
+    res, out = _run(["--check"], tmp_path, [tmp_path])
+    assert res.returncode == 0 and out["ok"] and out["wrapper"].endswith("wrap-tool.py"), out
+
+
+def test_agents_never_use_repo_relative_wrapper_path():
+    bad = [a.name for a in REPO.glob("plugins/*/agents/*.md")
+           if "plugins/infrastructure/tools/wrap-tool.py" in a.read_text()]
+    assert not bad, bad
+
+
 def test_required_farm_never_runs_locally(tmp_path):
     marker = tmp_path / "ran_locally"
     _exe(tmp_path, "adice5", f"touch {marker}\n")
