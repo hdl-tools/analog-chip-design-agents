@@ -16,12 +16,15 @@ The active root is resolved by
 — the single source of truth shared by orchestrators, `distill.py`, and `tools/qor_trends.py` —
 in priority order: (1) an explicit `--memory-root`/`--memory-dir`, (2) `$CHIP_DESIGN_MEMORY_ROOT`,
 (3) the central default `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`
-(`analog` and `digital` use separate subdirs), (4) the in-repo `memory/` seed as a fallback. On
-first resolution each `<domain>/knowledge.md` seed is copied into the central root if absent
-(accumulated data is never overwritten; runtime files are never seeded). Print the resolved path
-with `python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py` (add `--init` to seed +
-migrate). Below, `<MEM>` denotes the resolved root. Per-project scoping:
-`export CHIP_DESIGN_MEMORY_ROOT="$PWD/memory"`.
+(`analog` and `digital` use separate subdirs). There is no further fallback: if the root cannot be
+created the resolver exits non-zero, and agents never substitute a workspace `memory/` directory
+(it may belong to the digital suite). On first resolution each `<domain>/knowledge.md` seed is
+copied into the central root if absent (accumulated data is never overwritten; runtime files are
+never seeded). Print the resolved path with `python3 <skill dir>/memory_root.py` (add `--init` to
+seed + migrate), where `<skill dir>` is the installed `analog-memory-keeper` skill directory
+(checkout: `plugins/infrastructure/skills/analog-memory-keeper/`). An installed plugin copy has
+no seed tree; `install.sh` seeds the central root from the checkout. Below, `<MEM>` denotes the
+resolved root. Per-project scoping: `export CHIP_DESIGN_MEMORY_ROOT="$PWD/analog-memory"`.
 
 ---
 
@@ -68,12 +71,17 @@ Each of the 16 orchestrators follows the same protocol (see the `## Memory` sect
 
 ## Domains
 
-The store covers all 16 domains (14 design domains plus `infrastructure` and `meta`), each
+The store covers all 16 domains (14 design domains plus `analog-infrastructure` and `meta`), each
 with its own subdirectory and seeded `knowledge.md`:
 
-`architecture` · `modeling` · `circuit` · `sim` · `ams-verification` · `layout` ·
+`analog-architecture` · `modeling` · `circuit` · `sim` · `ams-verification` · `layout` ·
 `physical-verification` · `extraction` · `post-layout` · `reliability` ·
-`characterization` · `rf` · `em` · `ams-integration` · `infrastructure` · `meta`
+`characterization` · `rf` · `em` · `ams-integration` · `analog-infrastructure` · `meta`
+
+Domain names the digital suite also uses carry an `analog-` prefix under `<MEM>` so a root shared
+by both suites never mixes records; their seeds stay in `memory/architecture/` and
+`memory/infrastructure/` (mapping: `DOMAIN_DIRS` in `memory_root.py`, which also renames old
+unprefixed dirs in the central analog root).
 
 Each domain records domain-appropriate `key_metrics` — e.g. `circuit` tracks `dc_gain_db`,
 `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`; `rf` tracks `nf_db`, `gain_db`,
@@ -83,7 +91,7 @@ Each domain records domain-appropriate `key_metrics` — e.g. `circuit` tracks `
 
 ### Infrastructure memory is opt-in
 
-The `infrastructure` domain only writes an `experiences.jsonl` record when
+The `analog-infrastructure` domain only writes an `experiences.jsonl` record when
 `design_state.pipeline_config.track_infrastructure` is `true` (or the orchestrator is invoked
 with `--track-memory`). Default is off because tool versions and quirks are environment-
 specific. When enabled, records are **environment-keyed** with a `host`/`os`/`arch`

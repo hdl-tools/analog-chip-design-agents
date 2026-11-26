@@ -156,15 +156,20 @@ jobs:
 
       - name: Validate design_state.json against schema
         run: |
-          # The machine-readable contract lives in docs/design_state.schema.json
-          # (enums, required fields, and the failure_class -> retry_strategy map are
-          # all encoded there). Valid fixtures must pass; negative fixtures under
-          # examples/invalid/ must be rejected.
+          # The machine-readable contract ships with the meta plugin
+          # (plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json;
+          # enums, required fields, and the failure_class -> retry_strategy map are
+          # all encoded there). docs/design_state.schema.json must be an identical
+          # copy. Valid fixtures must pass; negative fixtures under examples/invalid/
+          # must be rejected.
           python3 << 'PYEOF'
           import json, glob, sys
           from jsonschema import Draft202012Validator
 
-          schema = json.load(open("docs/design_state.schema.json"))
+          shipped = "plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json"
+          if open(shipped, "rb").read() != open("docs/design_state.schema.json", "rb").read():
+              sys.exit(f"ERROR: docs/design_state.schema.json differs from {shipped}; copy it over")
+          schema = json.load(open(shipped))
           Draft202012Validator.check_schema(schema)
           validator = Draft202012Validator(schema)
           base = "plugins/meta/skills/analog-pipeline-orchestration/examples"
@@ -218,12 +223,13 @@ jobs:
               spec = importlib.util.spec_from_file_location("distill", distill_path)
               mod = importlib.util.module_from_spec(spec)
               spec.loader.exec_module(mod)
-              if "infrastructure" not in mod.VALID_DOMAINS:
-                  errors.append("distill.py VALID_DOMAINS missing 'infrastructure'")
-              elif "infrastructure" not in mod.METRIC_FIELDS:
-                  errors.append("distill.py METRIC_FIELDS missing 'infrastructure'")
+              # Seed dir memory/infrastructure is stored as analog-infrastructure (memory_root.DOMAIN_DIRS).
+              if "analog-infrastructure" not in mod.VALID_DOMAINS:
+                  errors.append("distill.py VALID_DOMAINS missing 'analog-infrastructure'")
+              elif "analog-infrastructure" not in mod.METRIC_FIELDS:
+                  errors.append("distill.py METRIC_FIELDS missing 'analog-infrastructure'")
               else:
-                  print(f"OK: distill.py registers infrastructure ({mod.METRIC_FIELDS['infrastructure']})")
+                  print(f"OK: distill.py registers analog-infrastructure ({mod.METRIC_FIELDS['analog-infrastructure']})")
           if errors:
               for e in errors: print(f"ERROR: {e}", file=sys.stderr)
               sys.exit(1)

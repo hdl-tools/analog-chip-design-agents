@@ -29,9 +29,9 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/post-layout/knowledge.md` — known parasitic-degradation patterns, stability/CMRR
+1. `<MEM>/post-layout/knowledge.md` — known parasitic-degradation patterns, stability/CMRR
    loss recipes, corner re-sim pitfalls. Incorporate its guidance into every analysis.
-2. `memory/post-layout/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/post-layout/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -84,10 +84,13 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 1. Re-run AC/transient/noise `.measure` across every corner in `constraints.corners` (and Monte-Carlo where yield matters) on the extracted netlist.
 2. Collect the worst-case per spec and the limiting corner, exactly as circuit-simulation does pre-layout.
 3. Use tight solver tolerances; the added parasitics can change convergence — re-tune options, not specs.
+4. Closed-loop blocks (`constraints.closed_loop` set): run the closed-loop lock transient on the extracted netlist for **every** N in `closed_loop.n_values` × every sign-off corner (the testbench divider must support every N; none may be skipped), measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`, take PM from a loop model with every pole using the post-layout Kvco/Icp, and write one `post_layout.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`.
+5. Submit the corner × N matrix as one batch (job array or the simulator's batch tool) per the agent's Compute rules, not one hand-written submit per point.
 
 ### QoR Metrics to Evaluate
 - All specs measured at every corner on the extracted netlist
 - Limiting corner identified per spec
+- Closed-loop blocks: `post_layout.closed_loop` has a row for every corner × N
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -104,7 +107,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 
 ### Domain Rules
 1. Compare each post-layout spec against `constraints.specs` (the same gates circuit-simulation used); a miss at any corner is a post-layout `spec_violation`.
-2. Attribute each miss to its parasitic cause (added C on a high-Z node, coupling, R on a bias line) to choose the fix route.
+2. Attribute each miss to its parasitic cause (added C on a high-Z node, coupling, R on a bias line) to choose the fix route; start from extraction's advisory `pex.degradation.worst_nodes`. This stage, not extraction, decides whether a degradation is a spec violation.
 3. Decide the route: parasitic-reduction faults → custom-layout; fundamental margin loss → circuit-design.
 
 ### QoR Metrics to Evaluate
@@ -154,6 +157,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 | Degradation | `spec_degradation_pct` within budget |
 | Stability | `worst_pm_deg` ≥ `specs.phase_margin_deg` with margin |
 | Yield | Monte-Carlo yield ≥ `constraints.yield.target_sigma` (where applicable) |
+| Closed loop | (when `constraints.closed_loop` set) every (corner, N) row of `post_layout.closed_loop` has `pass: true` |
 | Tape-out gate | `tapeout_signoff` checkpoint approved (human) |
 
 ### Domain Rules
@@ -162,8 +166,9 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 3. Produce the tape-out checklist; close any serviced `fix_request` re-validations as PASS.
 
 ### Failure Escalation
-- Post-layout spec miss (parasitic) → `fix_request` (`spec_violation`, `route_to: custom-layout`)
-- Post-layout spec miss (fundamental) → `fix_request` (`spec_violation`, `route_to: circuit-design`)
+- Post-layout spec miss (parasitic) → `fix_request` (`spec_violation`, `fix_class: performance`, `route_to: custom-layout`)
+- Post-layout spec miss (fundamental) → `fix_request` (`spec_violation`, `fix_class: performance`, `route_to: circuit-design`)
+- Closed-loop row fails at any (corner, N) → same routing; name the corner and N in the fix_request
 - Loop exceeds cap → escalate at the tape-out gate
 
 ### Output Required
@@ -193,7 +198,7 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/post-layout/run_state.md` as the **first action**:
+Write `<MEM>/post-layout/run_state.md` as the **first action**:
 ```markdown
 run_id:      post-layout_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -205,7 +210,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/post-layout/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/post-layout/experiences.jsonl`
 keyed by `run_id`. `key_metrics` fields: `worst_pm_deg`, `spec_degradation_pct`,
 `failing_corners`. Set `signoff_achieved: false` until tapeout_signoff passes; then `true`.
 Create the file and parent directories if they do not exist.

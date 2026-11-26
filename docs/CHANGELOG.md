@@ -17,6 +17,34 @@
 - **`install.sh --ide chipagents`.** Registers the checkout as a ChipAgents marketplace
   and installs/updates all plugins via the ChipAgents plugin CLI
   ([`installation.md`](installation.md) Option E).
+- **Generic EDA wrapper.** `plugins/infrastructure/tools/wrap-tool.py -- <cmd>` runs any tool
+  locally or (`--farm`, implied when `compute.required`) as one blocking LSF / Slurm / SGE job
+  from `pipeline_config.compute`, and prints the compact JSON with a `job` ledger entry.
+  Parsing is data: `tool-profiles.json` (ADICE, Spectre, Calibre DRC/LVS/PEX with WARN at 0
+  rulechecks, StarRC, Quantus, ngspice, Xyce, generic), extendable per site with
+  `WRAP_TOOL_PROFILES`. Proprietary tools use it only (no MCP config). New infrastructure stage
+  `compute_discovery` writes `pipeline_config.compute`; with `required: true` version probes run
+  in one scheduler job. Shared `## Compute` section in all 16 orchestrators (CI test).
+- **Schema shipped in a plugin.** `design_state.schema.json` now lives in
+  `plugins/meta/skills/analog-pipeline-orchestration/`; `docs/design_state.schema.json` is an
+  identical copy (CI identity check). New keys: `pipeline_config.compute`,
+  `pipeline_config.max_hygiene_iterations`, `hygiene_iteration_count`, `jobs[]`,
+  `constraints.closed_loop` / `parasitic_margin` / `ground_domains` /
+  `manufacturing_grid_um`, `sim.closed_loop`, `post_layout.closed_loop`,
+  `physical_verification.density_disposition`, fix_request `fix_class` and status `verified`.
+- **Tests.** `tests/test_wrappers.py` (fake tools + fake `bsub`), `tests/test_schema.py`,
+  `tests/test_memory_root.py`.
+
+### Changed (infrastructure, phase 2)
+
+- **SPICE critical path.** `environment_validation` accepts any of ngspice, Xyce, Spectre,
+  ADICE or HSPICE (and proprietary layout/PV tools for layout flows); none is individually
+  mandatory. [`pdk_support.md`](pdk_support.md) adds a "foundry PDK via site setup" tier.
+- **Memory root.** No fallback to a repo or workspace `memory/` (the resolver exits non-zero
+  instead); installed agents run `memory_root.py` from the installed `analog-memory-keeper`
+  skill directory. Domains whose names the digital suite also uses are stored as
+  `analog-architecture/` and `analog-infrastructure/` (seed dirs unchanged; old dirs in the
+  central analog root are renamed on first resolution). `distill.py` domain names follow.
 
 ## [Unreleased] — feat/predictive-pdks: add freepdk45 + asap7
 

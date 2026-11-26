@@ -31,9 +31,9 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/rf/knowledge.md` — known matching/stability fixes, HB convergence recipes, phase-noise
+1. `<MEM>/rf/knowledge.md` — known matching/stability fixes, HB convergence recipes, phase-noise
    and load-pull patterns, and PDK/tool quirks. Incorporate its guidance into every stage.
-2. `memory/rf/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/rf/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -284,7 +284,7 @@ em re-solve reference was passed in the prompt).
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/rf/run_state.md` as the **first action**:
+Write `<MEM>/rf/run_state.md` as the **first action**:
 ```markdown
 run_id:      rf_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -296,7 +296,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/rf/experiences.jsonl` keyed by
+After each stage completes, upsert one JSON record in `<MEM>/rf/experiences.jsonl` keyed by
 `run_id`. `key_metrics` fields: `nf_db`, `gain_db`, `iip3_dbm`, `phase_noise_dbc_hz`. Set
 `signoff_achieved: false` until rf_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.

@@ -29,9 +29,9 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/layout/knowledge.md` — known matching recipes, density/antenna fixes, PDK layer
+1. `<MEM>/layout/knowledge.md` — known matching recipes, density/antenna fixes, PDK layer
    quirks. Incorporate its guidance into every placement/routing decision.
-2. `memory/layout/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
+2. `<MEM>/layout/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
    `last_stage`) for resume-after-interruption.
 
 ## Purpose
@@ -59,6 +59,15 @@ from post-layout / extraction).
 - **Siemens Tanner L-Edit** (`l-edit`)
 - **Silvaco Expert** — full-custom layout
 
+### Headless path (batch-only sites)
+When no interactive editor is available, pick one and record it in `layout.database`:
+- **`oa`** — drive Virtuoso in batch (SKILL script) to instantiate PDK PCells, place, and
+  route into an OA cellview, then stream out GDS. Keeps abstract/LEF and OA-based extraction.
+- **`gds_only`** — dump each needed PDK PCell's geometry once (Virtuoso batch, one job per
+  PCell set) and generate the layout with a gdstk/gdspy script that re-uses those dumps; never
+  re-draw PCell internals by hand. Downstream stages must not assume an OA view exists.
+Matching, dummy, guard-ring and shielding rules below apply equally to scripted layout.
+
 ---
 
 ## Stage: layout_floorplan
@@ -68,11 +77,18 @@ from post-layout / extraction).
 2. Place symmetry axes and reserve channels for sensitive/bias routing; keep matched differential paths on a common axis.
 3. Budget guard-ring / shielding area for noise-sensitive and high-Z nodes flagged in circuit-design's layout-sensitivity notes.
 4. Reserve area for fill, dummies, and antenna diodes so later finishing does not overflow the floorplan.
+5. Partition the substrate per `constraints.ground_domains`: group each domain's devices in one
+   region; `substrate_cut` → cover the region with the PDK's substrate-partition / substrate-cut
+   marker so its `bulk_net` is a separate substrate net; `deep_nwell` / `triple_well` → place the
+   domain's NMOS in an isolated p-well inside deep n-well; `shared` → one substrate tied to
+   `bulk_net`. Two ground pins on one undivided substrate is an LVS short, not a source-netlist
+   issue.
 
 ### QoR Metrics to Evaluate
 - Floorplan area ≤ `constraints.area_um2` with ≥ 10% reserve
 - Symmetry axes defined for all matched pairs
 - Sensitive-net channels reserved
+- One substrate region (or isolated well) per `constraints.ground_domains` entry
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -91,7 +107,7 @@ from post-layout / extraction).
 1. Generate matched devices with common-centroid / interdigitation per the circuit-design matching flags; equal L, integer-ratio W, same orientation.
 2. Add dummy devices at array edges to equalise the lithographic environment of matched pairs.
 3. Use the PDK's recommended device generators / PCells; never hand-draw matched arrays where a generator exists.
-4. Tie bulks/wells correctly at the device level and stamp well-tap rings on matched arrays.
+4. Tie bulks/wells correctly at the device level and stamp well-tap rings on matched arrays; each device's bulk/tap goes to its ground domain's `bulk_net` (`constraints.ground_domains`).
 
 ### QoR Metrics to Evaluate
 - Matched arrays common-centroid / interdigitated with edge dummies
@@ -164,6 +180,9 @@ from post-layout / extraction).
 2. Add antenna diodes where antenna ratios exceed PDK limits.
 3. Add dummy fill and complete well/substrate taps; finalise seal-ring / IO context if at block top.
 4. Re-confirm matching is not disturbed by fill/dummies.
+5. Hard macro whose spec defers fill to chip level: do not add block fill; place fill-exclude /
+   blockage markers over matched and high-Z nets so chip-level fill stays off them, and record
+   the measured density (PV sets `density_disposition: waived_to_chip_fill`).
 
 ### QoR Metrics to Evaluate
 - Density within the PDK window
@@ -190,12 +209,13 @@ from post-layout / extraction).
 | Matching/symmetry | matched arrays common-centroid + symmetric placement/routing |
 | Shielding | sensitive/bias nets shielded |
 | Antenna | ratios within PDK limits |
-| Density | within the PDK window |
+| Density | within the PDK window (hard macro with chip-level fill: exclude markers placed, density recorded) |
+| Substrate | one region / isolated well per `constraints.ground_domains` entry |
 
 ### Domain Rules
-1. Run an in-tool geometry/DRC pre-check (Magic/KLayout) and resolve obvious violations before handing to physical-verification.
-2. Confirm matching, symmetry, shielding, density, and antenna readiness against the QoR gates.
-3. Hand off the GDS + device-matching report to physical-verification (DRC/LVS) and extraction.
+1. Run an in-tool geometry/DRC pre-check (Magic/KLayout, or the site's batch DRC per the physical-verification skill when the PDK ships only proprietary decks) and resolve obvious violations before handing to physical-verification.
+2. Confirm matching, symmetry, shielding, density, and antenna readiness against the QoR gates. Fill `matching_sigma_pct` and `density_pct`, and list per matched group whether dummies, guard rings and shields are present; a null metric needs a reason in `notes`.
+3. Hand off the GDS + device-matching report to physical-verification (DRC/LVS) and extraction. The LVS source is circuit-design's deck-aware LVS/CDL export (`circuit.lvs_netlist`), unmodified; never rewrite device names, R/C cards, bulk nets, or values (in particular never take C values from the layout's own extraction — that makes LVS circular).
 
 ### Failure Escalation
 - Geometry/spacing fail → analog_routing (×3)
@@ -219,6 +239,8 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 
 **Optional (schema defaults apply when absent):**
 - `constraints.area_um2` — area gating skipped (with a note) when absent
+- `constraints.ground_domains` — when absent, assume one `shared` substrate; if the netlist has
+  more than one ground pin, raise a `constraint_gap` instead of merging them
 
 Skip constraint validation entirely when invoked in fix-request-servicing mode (a
 `fix_request.id` was passed in the prompt).
@@ -228,7 +250,7 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode (
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/layout/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/layout/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      layout_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -240,7 +262,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/layout/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/layout/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `matching_sigma_pct`, `density_pct`, `area_um2`. Set `signoff_achieved: false` until
 layout_check passes; then `true`. Create the file and parent directories if they do not exist.

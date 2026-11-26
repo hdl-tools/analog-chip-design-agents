@@ -29,9 +29,9 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/modeling/knowledge.md` — known Verilog-A idioms, OpenVAF/ADMS quirks, convergence
+1. `<MEM>/modeling/knowledge.md` — known Verilog-A idioms, OpenVAF/ADMS quirks, convergence
    recipes, RNM pitfalls. Incorporate its guidance into every authoring decision.
-2. `memory/modeling/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
+2. `<MEM>/modeling/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
    `last_stage`) for resume-after-interruption.
 
 ## Purpose
@@ -235,7 +235,7 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode (
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/modeling/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/modeling/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      modeling_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -247,7 +247,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/modeling/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/modeling/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`. Set `signoff_achieved: false` until
 model_signoff passes; then `true`. Create the file and parent directories if they do not exist.

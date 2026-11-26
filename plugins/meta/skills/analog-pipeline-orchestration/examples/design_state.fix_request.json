@@ -17,6 +17,7 @@
       "created_by": "circuit-simulation-orchestrator",
       "failure_class": "spec_violation",
       "retry_strategy": "refine",
+      "fix_class": "performance",
       "analysis_name": "ac_stability",
       "spec_or_metric": "phase_margin_deg",
       "corner": "ss_125C_vmin",

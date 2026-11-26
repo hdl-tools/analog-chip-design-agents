@@ -29,9 +29,9 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/physical-verification/knowledge.md` — known DRC waiver patterns, LVS debug recipes,
+1. `<MEM>/physical-verification/knowledge.md` — known DRC waiver patterns, LVS debug recipes,
    antenna fixes, PDK deck quirks. Incorporate its guidance into every check.
-2. `memory/physical-verification/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/physical-verification/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -55,12 +55,25 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 - **Cadence Pegasus / Assura** (`pegasus`)
 - **Silvaco Guardian** — DRC/LVS/ERC
 
+### Headless sign-off decks (Calibre and similar, batch only)
+1. Write a thin rule file (e.g. TVF or SVRF) per check that sets the layout/source paths and
+   top cell, then includes the site's recipe/deck unchanged; never copy or edit deck rules.
+2. Run hierarchically (`calibre -drc -hier`, `calibre -lvs -hier`); write a results DB and a
+   summary per run under the run directory.
+3. Set every deck variable/switch the deck documents as gating a check. Common traps: density
+   checks that run only when a density switch is set; text- or net-name based checks that need
+   variables; LVS ERC (path checks) that fail every rule unless the power and ground net names
+   are declared. Unset, these are silently skipped or fail wholesale.
+4. Before trusting a result, read the summary's executed-rulecheck count per check group; a
+   group that executed 0 rulechecks is a setup error (`tool_error`), not a pass.
+5. Record the wrapper, the switches set, and the executed-rulecheck counts in the PV report.
+
 ---
 
 ## Stage: drc
 
 ### Domain Rules
-1. Run the foundry DRC deck (Magic + KLayout) for the target `constraints.pdk`; resolve every violation to 0 unwaived.
+1. Run the foundry DRC deck (Magic + KLayout, or the proprietary deck via the headless rules above) for the target `constraints.pdk`; resolve every violation to 0 unwaived.
 2. Fix spacing/width/enclosure now; defer density/antenna-adjacent rules to their dedicated stages.
 3. Document any intentional waiver with a foundry-acceptable justification; an undocumented waiver is a failure.
 4. A DRC failure the layout cannot self-resolve opens a `fix_request` to custom-layout (`failure_class: drc_lvs`).
@@ -83,10 +96,11 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ## Stage: lvs
 
 ### Domain Rules
-1. Extract the layout devices (Magic) and compare against the source `design_state.circuit.netlist` with Netgen; devices **and** nets must match.
+1. Extract the layout devices (Magic, or the proprietary deck) and compare against circuit-design's deck-aware LVS/CDL export `design_state.circuit.lvs_netlist` (else `circuit.netlist`) (Netgen or the deck's LVS); devices **and** nets must match.
 2. Resolve shorts, opens, and device-parameter mismatches; a net mismatch is a `connectivity` fault, a device mismatch a `drc_lvs` fault.
-3. Confirm bulk/well connectivity matches the schematic intent.
-4. An LVS failure the layout cannot self-resolve opens a `fix_request` to custom-layout.
+3. Confirm bulk/well connectivity matches the schematic intent and `constraints.ground_domains`: a substrate/ground-net conflict (two ground nets merged through one substrate) is a `connectivity` fix_request to custom-layout (substrate cut or isolated well per the domain's `isolation`).
+4. Never edit the LVS source (device names, R/C cards, bulk nets, values) to make LVS pass; a result on a rewritten source is not evidence. If the source is not readable by the deck, open a fix_request to circuit-design for its LVS export.
+5. An LVS failure the layout cannot self-resolve opens a `fix_request` to custom-layout.
 
 ### QoR Metrics to Evaluate
 - `lvs_errors` = 0 (devices + nets matched)
@@ -97,6 +111,8 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 |-------|-----|
 | Net short/open | fix_request → custom-layout (`connectivity`) |
 | Device parameter mismatch | fix_request → custom-layout (`drc_lvs`) |
+| Substrate conflict between ground pins | fix_request → custom-layout (`connectivity`; partition per `constraints.ground_domains`) |
+| Source cards/device names unreadable by the deck | fix_request → circuit-design (LVS export) |
 
 ### Output Required
 - LVS report (device + net match status)
@@ -107,7 +123,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 
 ### Domain Rules
 1. Run antenna checks; confirm gate antenna ratios are within PDK limits (diodes are added in custom-layout finishing).
-2. Run geometric ERC: floating gates, missing taps, unintended high-impedance gate nets.
+2. Run geometric ERC: floating gates, missing taps, unintended high-impedance gate nets. Declare the power/ground net names (all `constraints.ground_domains` nets included) to the deck first.
 3. Route any residual antenna/ERC fixes back to custom-layout.
 
 ### QoR Metrics to Evaluate
@@ -131,9 +147,11 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 1. Verify metal/poly density within the PDK window (per layer, per window); flag under/over-filled regions.
 2. Run available DFM / recommended-rule checks; report (do not necessarily block) recommended-rule hits.
 3. Route density fixes to custom-layout finishing (fill add/remove).
+4. Set `physical_verification.density_disposition`: `pass` when in window; `waived_to_chip_fill` when the spec says the block is a hard macro filled at chip level (normal for macros: record the per-layer numbers, open no fix_request, and confirm fill-exclude markers cover matched/high-Z nets); otherwise `fail` and open a fix_request.
 
 ### QoR Metrics to Evaluate
-- Density within the PDK window for every layer
+- Density within the PDK window for every layer (numbers recorded even when waived to chip fill)
+- `density_disposition` set
 - DFM recommended-rule hits reported
 
 ### Common Issues & Fixes
@@ -156,7 +174,8 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 | LVS | `lvs_errors` = 0 (devices + nets matched) |
 | Antenna | `antenna_violations` = 0 |
 | ERC | clean (no floating gates / missing taps) |
-| Density | within the PDK window |
+| Density | within the PDK window, or `density_disposition: waived_to_chip_fill` (hard macro) |
+| LVS source | `circuit.lvs_netlist`, unmodified |
 
 ### Domain Rules
 1. Confirm DRC, LVS, antenna, ERC, and density all pass (or carry only documented waivers).
@@ -181,7 +200,10 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 **Required at entry (`drc`) — hard-fail if missing:**
 - `design_state.layout.gds` — the layout to verify
 - `constraints.pdk` — for the rule/extraction decks
-- `design_state.circuit.netlist` — the LVS reference (required at `lvs`)
+- `design_state.circuit.lvs_netlist` (else `circuit.netlist`) — the LVS reference (required at `lvs`)
+
+**Optional:**
+- `constraints.ground_domains` — ground/substrate intent for LVS and ERC; absent means one shared substrate
 
 Skip constraint validation entirely when invoked in re-validation / fix-request-servicing mode
 (a `fix_request.id` was passed in the prompt).
@@ -191,7 +213,7 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/physical-verification/run_state.md` as the **first action**:
+Write `<MEM>/physical-verification/run_state.md` as the **first action**:
 ```markdown
 run_id:      physical-verification_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -204,7 +226,7 @@ Update `last_stage` to the completed stage name only after each stage finishes s
 
 ### Write on stage completion
 After each stage completes, upsert one JSON record in
-`memory/physical-verification/experiences.jsonl` keyed by `run_id`. `key_metrics` fields:
+`<MEM>/physical-verification/experiences.jsonl` keyed by `run_id`. `key_metrics` fields:
 `drc_violations`, `lvs_errors`, `antenna_violations`. Set `signoff_achieved: false` until
 pv_signoff passes; then `true`. Create the file and parent directories if they do not exist.
 

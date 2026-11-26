@@ -37,6 +37,25 @@ Budgeting is pure Python (NumPy/scikit-rf) — no MCP needed. For the optional b
 sanity check in `behavioral_feasibility`, prefer the `ngspice` batch MCP (Tier-1); fall back
 to `wrap-ngspice.sh` then direct `ngspice`.
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the generic wrapper `plugins/infrastructure/tools/wrap-tool.py`,
+  from the stage's scratch directory (some tools write side files into the cwd):
+  `wrap-tool.py --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Fix-Request Mode
 Architecture is pre-circuit. It neither opens nor services `fix_request`s in this phase — it
 runs forward to `architecture_signoff` and hands off the per-block spec contract.
@@ -52,6 +71,11 @@ runs forward to `architecture_signoff` and hands off the per-block spec contract
 - Power budget: Σ block power ≤ `specs.power_mw`
 - Area budget: Σ block area ≤ `area_um2` (skipped with a note if `area_um2` absent)
 - Every block has a feasible, allocated spec set; no block flagged infeasible
+- Closed loop (PLL / any feedback loop): `constraints.closed_loop` written; the loop budget
+  (L(s) with every pole, see the skill) meets `pm_min_deg`, lock time and ripple for every N in
+  `n_values` across the Kvco/Icp extremes
+- `constraints.parasitic_margin` written (default guard-band when the user gave none)
+- `constraints.ground_domains` written whenever the block has more than one ground/supply domain
 
 ## Stage Agent Output Format
 Each stage must return:
@@ -72,7 +96,7 @@ Each stage must return:
 ## Behaviour Rules
 1. Read the `analog-architecture` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule for that stage.
-3. Constraint validation (at `spec_capture`): require `constraints.supply.vdd_v` and at least one top-level budget target among `specs.power_mw` / `specs.input_noise_nv_rthz` / `specs.iip3_dbm` (or `rf_specs` equivalents) / `area_um2`. On any missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. `pdk` is optional — note its absence and proceed.
+3. Constraint validation (at `spec_capture`): require `constraints.supply.vdd_v` and at least one top-level budget target among `specs.power_mw` / `specs.input_noise_nv_rthz` / `specs.iip3_dbm` (or `rf_specs` equivalents) / `area_um2`. On any missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. `pdk` is optional — note its absence and proceed. For a PLL / feedback-loop chain also require f_ref, the N set, lock time, ripple and power from the spec (raise `spec_gap` if missing) and write them to `constraints.closed_loop`; never invent an ad-hoc key such as `pll_specs`.
 4. Checkpoint gate (at `architecture_signoff` only): if `"architecture_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `architecture.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
 5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` using the 10-field schema below; derive `retry_strategy` from `failure_class` via the pipeline-orchestration mapping (`none ⇒ none`, `spec_gap ⇒ escalate`, `spec_violation ⇒ refine`). Tag `constraint_ref` when a stage gates on a constraint (e.g. `"specs.power_mw"`, `"specs.input_noise_nv_rthz"`, `"area_um2"`).
 6. Output: signed architecture record, per-block specification contract for circuit-design, and feasibility/risk assessment.
@@ -82,29 +106,33 @@ Each stage must return:
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section. The analog architecture domain directory is
+`analog-architecture` (the digital suite owns `architecture`); never read a workspace
+`memory/architecture/` that belongs to another suite. If no analog root resolves, use
+`<run>/memory` and note it.
 
 
 ### Read (session start)
-Before `spec_capture`, read `<MEM>/architecture/knowledge.md` (budgeting recipes, cascade
-pitfalls, process/topology trade-offs) and `<MEM>/architecture/run_state.md` (resume an
+Before `spec_capture`, read `<MEM>/analog-architecture/knowledge.md` (budgeting recipes, cascade
+pitfalls, process/topology trade-offs) and `<MEM>/analog-architecture/run_state.md` (resume an
 interrupted run) if present.
 
 ### Write: run state (first action)
-Write `<MEM>/architecture/run_state.md` with `run_id` (`architecture_<YYYYMMDD>_<HHMMSS>`),
+Write `<MEM>/analog-architecture/run_state.md` with `run_id` (`architecture_<YYYYMMDD>_<HHMMSS>`),
 `design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
 
 ### Write: per-stage
-Upsert one JSON line in `<MEM>/architecture/experiences.jsonl` keyed by `run_id`:
+Upsert one JSON line in `<MEM>/analog-architecture/experiences.jsonl` keyed by `run_id`:
 ```json
 {
   "run_id": "<from state>",
   "timestamp": "<ISO-8601>",
-  "domain": "architecture",
+  "domain": "analog-architecture",
   "design_name": "<from state>",
   "pdk": "<from state if known, else null>",
   "tool_used": "<primary tool>",
@@ -129,7 +157,7 @@ line for the same `run_id`. Create the file and parent directories if they do no
 `design_state.json` in the working directory is the shared cross-orchestrator state file.
 
 ### Read (session start)
-After `<MEM>/architecture/knowledge.md`, read `design_state.json` if it exists. Extract
+After `<MEM>/analog-architecture/knowledge.md`, read `design_state.json` if it exists. Extract
 `constraints`, `pipeline_config`, and `approved_checkpoints`. Treat missing keys as null.
 
 ### Write (session end)
@@ -161,10 +189,17 @@ per-block `constraints.specs` source):
     "noise_budget_nv": null,
     "power_budget_mw": null,
     "area_estimate_um2": null,
+    "loop_budget": null,
     "signoff": false
   }
 }
 ```
+`loop_budget` (closed-loop chains only): `{kvco_hz_per_v: [min, max], icp_a, lf: {...},
+ugb_hz, pm_deg_worst, lock_time_s_est, ripple_v_est, poles_modelled: [...]}`.
+
+Constraints written by architecture (merge into `constraints`; never overwrite a non-null
+user value): `closed_loop` (closed-loop chains), `parasitic_margin` (always; default guard-band
+from the skill when null), `ground_domains` (when more than one ground/supply domain exists).
 
 History entry to append (per stage):
 ```json

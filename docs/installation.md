@@ -90,7 +90,11 @@ Re-running it updates the installed copies from the checkout. Agents and skills 
 share a role with `digital-chip-design-agents` carry an `analog-` prefix
 (`analog-infrastructure-orchestrator`, `analog-pipeline-orchestrator`,
 `analog-infrastructure`, `analog-memory-keeper`, `analog-pipeline-orchestration`), so
-both suites can be installed side by side; CI rejects new name collisions.
+both suites can be installed side by side; CI rejects new name collisions. The install also
+seeds the central memory root (`memory_root.py --init`); installed agents resolve
+`memory_root.py` from the installed `analog-memory-keeper` skill directory, and the
+`design_state.schema.json` validator ships in the `analog-pipeline-orchestration` skill
+directory.
 
 ## QoR trends
 

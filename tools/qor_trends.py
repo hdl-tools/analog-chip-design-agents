@@ -37,8 +37,8 @@ def resolve_memory_dir(explicit=None):
     """Resolve the per-domain memory store via the shared single-source-of-truth
     resolver (plugins/infrastructure/skills/analog-memory-keeper/memory_root.py), so this
     reader agrees with the orchestrator writers: explicit > $CHIP_DESIGN_MEMORY_ROOT
-    > central XDG default > in-repo seed. Falls back to the literal "memory" dir if
-    the resolver module cannot be located."""
+    > central XDG default (the in-repo tree is only a seed copied into it). Falls back to
+    the literal "memory" dir only if the resolver module cannot be located."""
     here = os.path.dirname(os.path.abspath(__file__))
     resolver = os.path.normpath(os.path.join(
         here, "..", "plugins", "infrastructure", "skills", "analog-memory-keeper", "memory_root.py"))
@@ -239,7 +239,7 @@ def main(argv=None):
     parser.add_argument("--design", help="Filter to this design_name")
     parser.add_argument("--memory-dir", default=None,
                         help="Root of the per-domain memory store "
-                             "(default: resolved central root, then in-repo seed)")
+                             "(default: resolved central root)")
     parser.add_argument("--domain", help="Restrict to a single domain's experiences.jsonl")
     parser.add_argument("--metric", action="append", dest="metrics",
                         help="Restrict to this metric (repeatable)")

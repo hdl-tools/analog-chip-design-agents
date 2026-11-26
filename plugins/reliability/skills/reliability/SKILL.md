@@ -30,9 +30,9 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/reliability/knowledge.md` — known EM/IR/ESD/latch-up/aging patterns, fixes, and
+1. `<MEM>/reliability/knowledge.md` — known EM/IR/ESD/latch-up/aging patterns, fixes, and
    PDK/tool quirks. Incorporate its guidance into every check.
-2. `memory/reliability/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/reliability/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -237,7 +237,7 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/reliability/run_state.md` as the **first action**:
+Write `<MEM>/reliability/run_state.md` as the **first action**:
 ```markdown
 run_id:      reliability_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -249,7 +249,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/reliability/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/reliability/experiences.jsonl`
 keyed by `run_id`. `key_metrics` fields: `em_margin_pct`, `ir_drop_pct`, `esd_violations`. Set
 `signoff_achieved: false` until reliability_signoff passes; then `true`. Create the file and
 parent directories if they do not exist.

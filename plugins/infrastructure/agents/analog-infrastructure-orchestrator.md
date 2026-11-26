@@ -20,7 +20,7 @@ templates — so every downstream domain orchestrator receives compact JSON inst
 SPICE `.lis`/`.measure` and DRC/LVS logs.
 
 ## Stage Sequence
-tool_discovery → module_discovery → tool_installation → wrapper_deployment → mcp_configuration → environment_validation
+compute_discovery → tool_discovery → module_discovery → tool_installation → wrapper_deployment → mcp_configuration → environment_validation
 
 ## Tool Options
 
@@ -36,11 +36,41 @@ tool_discovery → module_discovery → tool_installation → wrapper_deployment
 - Cadence Virtuoso / Spectre / Spectre RF / Xcelium AMS / Quantus / Pegasus / Liberate
 - Synopsys HSPICE / PrimeSim / FineSim / Custom Compiler / StarRC / IC Validator
 - Siemens Calibre / Symphony / AFS / Solido; Keysight ADS; Ansys HFSS; Sonnet
+- ADICE (`adice5` / `adice`)
+
+Any tool, open-source or proprietary, runs through the generic wrapper `wrap-tool.py`
+(local or one farm job, JSON summary); parsing comes from `tool-profiles.json` (built-in
+profiles include ADICE, Spectre, Calibre, StarRC, Quantus, ngspice, Xyce). Record each found
+tool's profile; a tool that resolves to `generic` needs a site profile (`WRAP_TOOL_PROFILES`),
+not a new script. Proprietary tools get no MCP config (long batch jobs; see the skill).
 
 > Proprietary tools not in PATH may be available via TCL Environment Modules.
 > `module_discovery` enumerates versions and generates `load-modules.sh`.
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the generic wrapper `plugins/infrastructure/tools/wrap-tool.py`,
+  from the stage's scratch directory (some tools write side files into the cwd):
+  `wrap-tool.py --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
+This orchestrator writes `pipeline_config.compute` in `compute_discovery`; from then on the
+version probes of `tool_discovery`/`environment_validation` follow this section.
+
 ## Loop-Back Rules
+- compute_discovery FAIL (`required: true`, no scheduler client or no queue for a tool class and no `default`) → escalate (`resource_limit`); ask for the queues, never guess them
 - tool_installation FAIL (python3 missing)                       → escalate immediately (python3 required for all wrappers)
 - module_discovery WARN (module system not found)                → proceed (module system is optional)
 - environment_validation FAIL (critical tool MISSING)            → tool_installation (max 2×)
@@ -56,6 +86,7 @@ tool_discovery → module_discovery → tool_installation → wrapper_deployment
   "failure_class": "none | tool_error | connectivity | spec_gap | resource_limit",
   "retry_strategy": "none | regenerate | refine | escalate",
   "qor": {
+    "scheduler": "lsf | slurm | sge | none",
     "tools_detected": 0,
     "tools_missing": 0,
     "module_system_detected": false,
@@ -77,33 +108,34 @@ tool_discovery → module_discovery → tool_installation → wrapper_deployment
 5. On completion: confirm `tool-manifest.json` written, wrappers executable, `mcp-adapter.py` + `mcp-session-adapter.py` present, and all MCP snippets written with resolved absolute paths and printed.
 6. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema); derive `retry_strategy` from `failure_class` (`none ⇒ none`). `constraint_ref: null` (infrastructure is constraint-independent).
 7. Checkpoint gate (at `environment_validation` only): if `"environment_validation"` is in `pipeline_config.checkpoints` and not approved, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `environment.signoff=true`.
-8. Infrastructure memory (opt-in — default off): persist to `<MEM>/infrastructure/` only when `design_state.pipeline_config.track_infrastructure == true` or invoked with `--track-memory`; otherwise skip all `<MEM>/infrastructure/` I/O.
+8. Infrastructure memory (opt-in — default off): persist to `<MEM>/analog-infrastructure/` only when `design_state.pipeline_config.track_infrastructure == true` or invoked with `--track-memory`; otherwise skip all `<MEM>/analog-infrastructure/` I/O.
 
 ## Infrastructure Memory (opt-in)
 
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 Enabled when `design_state.pipeline_config.track_infrastructure == true` or invoked with
 `--track-memory`. When enabled, after `environment_validation` upsert one environment-keyed
-record (create-or-replace by `run_id`) into `<MEM>/infrastructure/experiences.jsonl`:
+record (create-or-replace by `run_id`) into `<MEM>/analog-infrastructure/experiences.jsonl`:
 ```json
 {
   "run_id": "infrastructure_<YYYYMMDD>_<HHMMSS>",
   "timestamp": "<ISO-8601>",
-  "domain": "infrastructure",
+  "domain": "analog-infrastructure",
   "design_name": null,
   "pdk": "<from state if known, else null>",
   "tool_used": "analog-infrastructure-orchestrator",
   "environment": { "host": "<host>", "os": "linux|darwin|win32", "os_version": "<uname>", "arch": "x86_64|arm64" },
-  "stages_completed": ["tool_discovery", "module_discovery", "tool_installation", "wrapper_deployment", "mcp_configuration", "environment_validation"],
+  "stages_completed": ["compute_discovery", "tool_discovery", "module_discovery", "tool_installation", "wrapper_deployment", "mcp_configuration", "environment_validation"],
   "loop_backs": {},
   "key_metrics": {
     "tools_detected": 0,
@@ -133,9 +165,14 @@ Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `update
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block →
 confirm/append the terminal `history[]` entry → write `design_state.tmp` then rename.
 
-Domain fields to merge:
+Domain fields to merge (`pipeline_config.compute` from `compute_discovery`; keep other
+`pipeline_config` keys):
 ```json
 {
+  "pipeline_config": {
+    "compute": { "scheduler": "lsf | slurm | sge | none", "required": false, "local_fallback": true,
+                 "queues": { "default": "<queue>" }, "job_shell": null, "job_group": null }
+  },
   "environment": {
     "tools_validated": false,
     "pdk_installed": null,

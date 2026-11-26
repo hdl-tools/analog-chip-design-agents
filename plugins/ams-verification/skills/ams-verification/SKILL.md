@@ -29,9 +29,9 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/ams-verification/knowledge.md` — known co-sim sync pitfalls, connect-rule recipes,
+1. `<MEM>/ams-verification/knowledge.md` — known co-sim sync pitfalls, connect-rule recipes,
    RNM-vs-SPICE divergence patterns, coverage-closure tactics. Incorporate its guidance.
-2. `memory/ams-verification/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/ams-verification/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -226,7 +226,7 @@ mode (a `fix_request.id` was passed in the prompt).
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/ams-verification/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/ams-verification/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      ams-verification_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -238,7 +238,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/ams-verification/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/ams-verification/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`. Set
 `signoff_achieved: false` until ams_signoff passes; then `true`. Create the file and parent

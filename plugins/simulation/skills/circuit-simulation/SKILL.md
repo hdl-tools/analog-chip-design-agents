@@ -26,9 +26,9 @@ allowed-tools: Read, Write, Bash
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/sim/knowledge.md` — known convergence fixes, successful solver options, corner
+1. `<MEM>/sim/knowledge.md` — known convergence fixes, successful solver options, corner
    pitfalls, PDK model quirks.
-2. `memory/sim/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/sim/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -53,6 +53,8 @@ analog-pipeline-orchestrator.
 - **Synopsys HSPICE** (`hspice`) / **PrimeSim** (`primesim`) / **FineSim** (`finesim`)
 - **Siemens AFS (Analog FastSPICE)** (`afs`) / **Eldo** (`eldo`)
 - **Silvaco SmartSpice** / **Empyrean ALPS / NanoSpice**
+- **ADICE** — load the `adice-reference` skill (when installed) for invocation, corner,
+  op-point and tolerance syntax; the rules below call out where it differs from SPICE
 
 ---
 
@@ -60,10 +62,13 @@ analog-pipeline-orchestrator.
 
 ### Domain Rules
 1. Build a reusable testbench: stimulus sources, loads, supply, and `.param`-driven corner/temperature hooks.
-2. Include the PDK model library with corner-selectable `.lib` statements (tt/ss/ff/sf/fs).
+2. Include the PDK model library with corner-selectable statements (tt/ss/ff/sf/fs) using the target simulator's own library/section mechanism (SPICE `.lib <file> <section>`, Spectre `include ... section=`, ADICE `lib` + corner per `adice-reference`) — do not assume `.lib` syntax carries across simulators.
 3. Define `.measure` statements for every spec (gain, GBW, PM, noise, offset, settling, power) — never read specs by eye.
 4. Use realistic load and source impedance from the block spec; document assumptions.
 5. Keep one testbench per analysis where solver settings differ (e.g. tran vs noise).
+6. Apply `design_state.constraints.parasitic_margin`: add `node_cap_f` on every high-speed / high-impedance node (or check speed specs at `speed_derate`); record a WARN when the key is absent.
+7. Closed-loop blocks (`constraints.closed_loop` set): the testbench divider / feedback must support **every** N in `closed_loop.n_values`; no N may be skipped at transistor level.
+8. Run each job in its own run directory (some simulators write side files into the working directory), and fix solver tolerances and verify the post-processing script on one job **before** launching a sweep.
 
 ### QoR Metrics to Evaluate
 - All specs covered by a `.measure` (no manual reads)
@@ -78,7 +83,7 @@ analog-pipeline-orchestrator.
 ## Stage: dc_op
 
 ### Domain Rules
-1. Solve the DC operating point; confirm every device is in its intended region.
+1. Solve the DC operating point; confirm every device is in its intended region. If the simulator's op-point report has no region field (e.g. ADICE), derive it from |Vds| − |Vdsat|.
 2. Check node voltages against expected bias; flag devices within 50 mV of triode.
 3. Verify bias-current mirrors match expected ratios.
 4. On non-convergence: apply `.nodeset`/`.ic`, raise `gmin`/`gmin steps`, enable source stepping before declaring failure.
@@ -104,7 +109,7 @@ analog-pipeline-orchestrator.
 ### Domain Rules
 1. Run `.ac` over a decade range spanning DC to ≥ 10× expected GBW.
 2. Measure DC gain, GBW (unity-gain frequency), phase margin, and gain margin.
-3. For feedback blocks, break the loop correctly (e.g. Middlebrook / replica) to get true loop gain.
+3. For feedback blocks, break the loop correctly (e.g. Middlebrook / replica) to get true loop gain. For sampled / PLL loops use PSS+PAC (or the simulator's equivalent) when available; otherwise build L(s) from transistor-extracted Kvco, Icp and loop-filter Z(s) and include **every** pole (bias-mirror / V2I poles inside the VCO, loop-filter poles) — record which method was used.
 4. Check PSRR/CMRR with the appropriate small-signal injection.
 
 ### QoR Metrics to Evaluate
@@ -125,6 +130,8 @@ analog-pipeline-orchestrator.
 2. Measure settling time to the spec's error band; measure slew rate on both edges.
 3. Use tight `reltol`/`abstol` for settling measurements; verify timestep does not alias.
 4. Check startup/power-on behaviour for biased blocks.
+5. Ripple / small-error measurements (e.g. control-voltage ripple, f error): set tight tolerances (e.g. `reltol` ≤ 1e-4, `chgtol` ≤ 1e-18 or the simulator's equivalent) — default tolerances can inflate numerical ripple ~2×. Confirm by tightening once more; the metric must change < 10%.
+6. Closed-loop (`constraints.closed_loop` set): run lock transients for every N in `n_values` and measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`.
 
 ### QoR Metrics to Evaluate
 - Settling time ≤ `design_state.constraints.specs.settling_ns` (when specified)
@@ -159,10 +166,13 @@ analog-pipeline-orchestrator.
 2. Re-run AC/tran/noise `.measure` at every corner; collect the worst case per spec.
 3. Flag the limiting corner for each spec (e.g. PM worst at SS/125C/Vmin).
 4. A spec failing at any corner that the testbench cannot fix is a **`spec_violation`** → open a `fix_request`.
+5. Closed-loop blocks: run the closed-loop transient + PM check for every N in `constraints.closed_loop.n_values` × every corner at transistor level and write one `sim.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`.
+6. Submit corners as batched jobs (see the orchestrator's §Compute), one job per corner group or a job array.
 
 ### QoR Metrics to Evaluate
 - Every spec passes at **all** corners (worst-case margin ≥ 0)
 - Limiting corner identified per spec
+- Closed loop: every (corner, N) row in `sim.closed_loop` has `pass: true`
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -182,6 +192,7 @@ analog-pipeline-orchestrator.
 2. Compute mean, sigma, and Cpk for offset, gain, PM, and other sensitive specs.
 3. Estimate yield sigma vs `design_state.constraints.yield.target_sigma`; report the limiting spec.
 4. A yield miss the testbench cannot resolve is a **`yield`** failure → open a `fix_request`.
+5. When one sample is a long run (e.g. a closed-loop lock transient) and `mc_samples` does not fit the compute budget, run the largest affordable transistor-level MC on the closed-loop metrics, cover the rest with a model-based MC fed by transistor-extracted parameters, and report both sample counts and the resulting confidence; never cut `mc_samples` silently.
 
 ### QoR Metrics to Evaluate
 - Yield sigma ≥ `design_state.constraints.yield.target_sigma` (default: 3)
@@ -200,6 +211,8 @@ analog-pipeline-orchestrator.
 | All AC specs | pass at all corners |
 | All transient specs | pass at all corners |
 | Noise | within spec |
+| Closed loop (when `constraints.closed_loop` set) | every (corner, N) in `sim.closed_loop` passes lock time, ripple, PM, power |
+| Parasitic margin | specs met with `constraints.parasitic_margin` applied |
 | Monte-Carlo yield | ≥ `design_state.constraints.yield.target_sigma` |
 | Convergence | clean across all runs |
 
@@ -228,6 +241,7 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 - `constraints.specs.phase_margin_deg` (default: 60)
 - `constraints.corners.temp_c` (default: `[27]`), `constraints.corners.voltage_pct` (default: `[0]`)
 - `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 1000)
+- `constraints.closed_loop`, `constraints.parasitic_margin` — gate on them when set
 
 Skip constraint validation entirely when invoked in fix-request-servicing/re-validation mode.
 
@@ -236,7 +250,7 @@ Skip constraint validation entirely when invoked in fix-request-servicing/re-val
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/sim/run_state.md` first:
+Write `<MEM>/sim/run_state.md` first:
 ```markdown
 run_id:      sim_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -247,7 +261,7 @@ last_stage:  null
 ```
 
 ### Write on stage completion
-Upsert one JSON record in `memory/sim/experiences.jsonl` keyed by `run_id`. `key_metrics`
+Upsert one JSON record in `<MEM>/sim/experiences.jsonl` keyed by `run_id`. `key_metrics`
 fields: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`,
 `convergence_failures`. Set `signoff_achieved: false` until sim_signoff passes. Create the
 file and parent directories if they do not exist.

@@ -2,7 +2,8 @@
 name: characterization
 description: >
   Characterize timing, power, and noise of a signed-off analog/mixed macro across PVT corners
-  and generate validated Liberty (.lib) + behavioral models for downstream integration. Use when
+  and generate validated Liberty (.lib), behavioral models and hard-macro views (LEF, blackbox,
+  SDC, CDL) for downstream integration. Use when
   building the abstract views a chip-level / digital flow consumes, or re-running after a setup
   fix. Loop-backs are stage-local (model_validation → char_setup); a fundamental model gap escalates.
 version: 1.0.0
@@ -29,15 +30,16 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/characterization/knowledge.md` — known .lib generation patterns, sweep/corner recipes,
+1. `<MEM>/characterization/knowledge.md` — known .lib generation patterns, sweep/corner recipes,
    monotonicity fixes, and PDK/tool quirks. Incorporate its guidance into every stage.
-2. `memory/characterization/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/characterization/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
 Produce the validated abstract views of a signed-off, extracted analog/mixed macro: timing, power,
 and noise characterized across the required PVT corners, written as Liberty (`.lib`) plus
-behavioral models, and validated against SPICE. Seven stages with explicit QoR gates.
+behavioral models and the hard-macro view set (LEF, blackbox, SDC, CDL), and validated against
+SPICE and the layout. Eight stages with explicit QoR gates.
 Characterization is a **terminal consumer** — its loop-backs are stage-local retries
 (`model_validation → char_setup`); it does not open cross-domain `fix_request`s. A characterization
 that cannot converge on a valid model after the retry cap escalates to the user.
@@ -66,7 +68,10 @@ that cannot converge on a valid model after the retry cap escalates to the user.
    `design_state.pex.netlist` (preferred) or `circuit.netlist`; identify the arcs/measurements to
    characterize (timing arcs, power states, noise bands).
 2. Build the corner/voltage/temperature grid from `constraints.corners` (process × `voltage_pct` ×
-   `temp_c`); record `corners_covered`. Define the input slew / output load index axes.
+   `temp_c`); record `corners_covered`. Define the input slew / output load index axes. When the
+   integrating flow's PVT grid is known (SPEC or user input — the std-cell library corners it
+   reads), use exactly that grid and its `operating_conditions` names; a process-only set at one
+   V/T does not match what the integrating synthesis/STA expects.
 3. Validate the testbench harness drives every required measurement before launching the sweep.
 
 ### QoR Metrics to Evaluate
@@ -92,6 +97,11 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 2. Populate NLDM (and CCS where required) tables; confirm the index ranges bracket the real
    operating slews/loads (no extrapolation at use).
 3. Record `lib_arcs` (count of characterized arcs).
+4. Analog macros (PLL, reference, regulator, data converter) may have **no** meaningful
+   combinational/sequential arc between pins (e.g. no ref → VCO-output arc in a PLL). Zero arcs
+   is allowed; characterize pin capacitance, max transition/capacitance on outputs, and the
+   output clock instead. Static phase offset and jitter go to the SDC (clock uncertainty /
+   latency), not into an invented arc. `lib_arcs: 0` is valid when the arc list says so.
 
 ### QoR Metrics to Evaluate
 - All timing arcs characterized across the grid (no holes)
@@ -177,6 +187,49 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 
 ---
 
+## Stage: macro_views
+
+### Domain Rules
+1. Generate the hard-macro view set a chip-level flow consumes, from the signed-off layout
+   (`design_state.layout.gds`) and netlists:
+   - **LEF** abstract: SIZE = layout bbox, every pin with direction/use/layer/shapes, OBS on
+     routed layers.
+   - **Liberty**: from liberty_generation; pins (incl. `pg_pin`s) and directions match the LEF.
+   - **Behavioural SV model**: functional model plus a header block stating its limits (what is
+     not modelled: e.g. ripple, phase offset, jitter); delays such as lock time must be
+     conservative (≥ the worst post-layout value, e.g. `post_layout.closed_loop`), never
+     optimistic. Model control pins as they behave (e.g. a preset vs a power-down enable).
+   - **Blackbox** Verilog stub: ports only, same names/directions/widths as the LEF.
+   - **SDC**: generated/output clocks, static phase offset and jitter as clock uncertainty /
+     latency, I/O constraints for digital pins.
+   - **CDL**: the LVS-clean source netlist (circuit's deck-aware CDL export), not a rewrite.
+2. With no commercial characterization tool, derive Liberty from the bbox, pins and
+   post-layout power/pin-cap sims with a scripted writer; parse it with an available Liberty
+   reader.
+3. Validate the SV model against SPICE / post-layout results with an available simulator; if no
+   simulator can run it, record the model as `unvalidated` (WARN), never PASS.
+4. Cross-check: every view exists; LEF SIZE = layout bbox; pin names/directions identical across
+   LEF, Liberty, blackbox, SV model, CDL and the layout labels.
+
+### QoR Metrics to Evaluate
+- Every required view exists (LEF, Liberty per corner, SV model, blackbox, SDC, CDL)
+- Bbox and pin set agree across all views and the layout
+- SV model validated (or explicitly `unvalidated`) with documented limits
+
+### Common Issues & Fixes
+| Issue | Fix |
+|-------|-----|
+| Pin missing / renamed in one view | regenerate that view from the layout pin list |
+| LEF SIZE ≠ layout bbox | regenerate the LEF from the GDS bbox |
+| SV model lock time shorter than post-layout | make the model delay conservative; re-check |
+| No arc for an analog path | leave Liberty arc-free; put phase offset / jitter in the SDC |
+
+### Output Required
+- LEF, Liberty set, SV behavioural model (with limits), blackbox, SDC, CDL
+- View-consistency report (bbox + pins per view)
+
+---
+
 ## Stage: model_validation
 
 ### Domain Rules
@@ -212,6 +265,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 | Accuracy | `char_error_pct` ≤ budget (default 5% vs SPICE) |
 | Coverage | `corners_covered` = required corner/voltage/temperature count |
 | Monotonicity | every characterized table monotonic |
+| Views | every macro view exists and agrees with the layout bbox + pin set (`views_consistent`) |
 
 ### Domain Rules
 1. Confirm completeness, accuracy, coverage, and monotonicity all pass.
@@ -225,7 +279,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 
 ### Output Required
 - Characterization sign-off report (completeness, accuracy, coverage, monotonicity)
-- Published `.lib` + behavioral models
+- Published `.lib` + behavioral models + hard-macro views
 
 ---
 
@@ -238,6 +292,9 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 - `constraints.pdk` — for device models / corner definitions
 - `constraints.corners` — process / `voltage_pct` / `temp_c` defining the characterization grid
 
+**Required for `macro_views`:** `design_state.layout.gds` (bbox, pin shapes). Without it, LEF and
+the bbox check are skipped with a WARN and the macro is not signed off as a hard macro.
+
 Skip constraint validation entirely when invoked in re-validation / fix-request-servicing mode
 (a `fix_request.id` was passed in the prompt).
 
@@ -246,7 +303,7 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/characterization/run_state.md` as the **first action**:
+Write `<MEM>/characterization/run_state.md` as the **first action**:
 ```markdown
 run_id:      characterization_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -258,7 +315,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/characterization/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/characterization/experiences.jsonl`
 keyed by `run_id`. `key_metrics` fields: `lib_arcs`, `char_error_pct`, `corners_covered`. Set
 `signoff_achieved: false` until char_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.

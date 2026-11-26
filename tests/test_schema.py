@@ -1,0 +1,80 @@
+"""design_state.schema.json: shipped copy == docs copy, and the phase-2 keys validate."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+jsonschema = pytest.importorskip("jsonschema")
+
+REPO = Path(__file__).resolve().parents[1]
+SHIPPED = REPO / "plugins" / "meta" / "skills" / "analog-pipeline-orchestration" / "design_state.schema.json"
+DOCS = REPO / "docs" / "design_state.schema.json"
+
+
+def _validator():
+    schema = json.loads(SHIPPED.read_text())
+    jsonschema.Draft202012Validator.check_schema(schema)
+    return jsonschema.Draft202012Validator(schema)
+
+
+def _state():
+    return {
+        "format_version": "1.0",
+        "cross_domain_iteration_count": 1,
+        "hygiene_iteration_count": 2,
+        "pipeline_config": {
+            "max_hygiene_iterations": 3,
+            "compute": {"scheduler": "lsf", "required": True, "local_fallback": False,
+                        "queues": {"spice": "<queue>", "default": "<queue>"},
+                        "job_shell": "bash", "job_group": None},
+        },
+        "jobs": [{"id": "1", "stage": "pvt_corners", "tool": "adice5", "queue": "<queue>",
+                  "submitted": "2026-01-01T00:00:00Z", "state": "done", "rc": 0, "log": "x.log"}],
+        "constraints": {
+            "supply": {"vdd_v": 1.8}, "specs": {"power_mw": 1.5},
+            "closed_loop": {"f_ref_hz": 1e8, "n_values": [2, 4, 5], "lock_time_max_s": 5e-6,
+                            "lock_window_ppm": 1000, "ripple_max_v": 5e-3, "pm_min_deg": 50,
+                            "power_max_w": 1.5e-3},
+            "parasitic_margin": {"node_cap_f": 1e-14, "speed_derate": 0.7, "gain_derate_pct": None},
+            "ground_domains": [{"name": "analog", "pins": ["avss"], "bulk_net": "avss",
+                                "isolation": "substrate_cut"}],
+            "manufacturing_grid_um": 0.005,
+        },
+        "sim": {"closed_loop": [{"corner": "tt", "n": 4, "lock_time_s": 1.3e-6, "ripple_v": 2e-3,
+                                 "f_err_ppm": 10, "pm_deg": 55, "power_w": 1e-3, "pass": True}]},
+        "post_layout": {"closed_loop": []},
+        "pv": {"density_disposition": "waived_to_chip_fill"},
+    }
+
+
+def test_shipped_schema_identical_to_docs_copy():
+    assert SHIPPED.read_bytes() == DOCS.read_bytes()
+
+
+def test_phase2_keys_validate():
+    errs = list(_validator().iter_errors(_state()))
+    assert not errs, [e.message for e in errs]
+
+
+@pytest.mark.parametrize("path,value", [
+    (("pipeline_config", "compute", "scheduler"), "pbs"),
+    (("constraints", "ground_domains", 0, "isolation"), "moat"),
+    (("pv", "density_disposition"), "waived"),
+    (("sim", "closed_loop", 0, "n"), "four"),
+])
+def test_bad_enum_or_type_rejected(path, value):
+    s = _state()
+    d = s
+    for k in path[:-1]:
+        d = d[k]
+    d[path[-1]] = value
+    assert list(_validator().iter_errors(s))
+
+
+def test_fix_request_verified_status_and_fix_class():
+    fr = _validator().schema["$defs"]["fixRequest"]["properties"]
+    assert "verified" in fr["status"]["enum"]
+    assert fr["fix_class"]["enum"] == ["hygiene", "performance"]

@@ -31,30 +31,57 @@ intake → detect_open_fix_requests → dispatch_circuit_design → dispatch_rev
 ## Loop-Back Rules
 - dispatch_revalidation FAIL (spec_violation / functional / yield) → dispatch_circuit_design (max = `pipeline_config.max_cross_domain_iterations`, default 3)
 - dispatch_revalidation FAIL (convergence / tool_error)            → dispatch_revalidation (retry once with clean testbench) → escalate
+- dispatch_revalidation PASS                                       → set the entry `fixed → verified`
 - any child returns `confidence: low` or `abandon`                 → escalate via `pending_approval`
-- `cross_domain_iteration_count` >= cap                            → escalate via `pending_approval` (type escalation)
+- cap reached for the entry's class (`fix_class: hygiene` → `hygiene_iteration_count` >= `pipeline_config.max_hygiene_iterations`, default 3; `performance`/absent → `cross_domain_iteration_count` >= `max_cross_domain_iterations`) → escalate via `pending_approval` (type escalation)
+- `spec_violation` fix_request from `parasitic-extraction-orchestrator` (degradation estimate) → advisory: do not dispatch a servicer; dispatch `post-layout-signoff-orchestrator`, which is the spec judge for PEX and opens its own performance fix_request on a real miss; close the extraction entry `abandoned` with note `advisory, superseded by post-layout sign-off`
 - any non-null `pending_approval` at intake                        → halt with a type-specific message (checkpoint / escalation / constraint_gap)
 
 ## Sign-off Criteria (all required)
-- No `fix_requests[]` with `status` in {open, claimed}
+- No `fix_requests[]` with `status` in {open, claimed, fixed}
 - All domain `signoff` flags required by the run are true
 - All configured `pipeline_config.checkpoints` present in `approved_checkpoints[]`
 - `pending_approval == null`
 
 ## Dispatch (sequential — never parallel)
+Spawn children by the bare agent name (`subagent_type: circuit-design-orchestrator`); hosts
+register bare profile names. Only if the host rejects the bare name, retry once with the
+plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-design-orchestrator`).
+
+0. **Count** — before spawning the servicer, increment the counter for the entry's class
+   (`hygiene_iteration_count` for `fix_class: hygiene`, else `cross_domain_iteration_count`)
+   and persist it to `design_state.json` (atomic RMW), so the servicer reads the current value.
 1. **Servicer** — pass the `fix_request.id`; block until complete. Choose by the entry's
-   `route_to` hint: `behavioral-modeling` → `analog-design-modeling:behavioral-modeling-orchestrator`;
-   `custom-layout` → `analog-design-layout:custom-layout-orchestrator`;
-   `em-modeling` → `analog-design-em:em-modeling-orchestrator` (re-solves the passive);
-   otherwise (default/absent) → `analog-design-circuit:circuit-design-orchestrator`.
+   `route_to` hint: `behavioral-modeling` → `behavioral-modeling-orchestrator`;
+   `custom-layout` → `custom-layout-orchestrator`;
+   `em-modeling` → `em-modeling-orchestrator` (re-solves the passive);
+   otherwise (default/absent) → `circuit-design-orchestrator`.
 2. **Re-validation** — chosen by the producer (`created_by`): simulation →
-   `analog-design-simulation:circuit-simulation-orchestrator`; ams-verification →
-   `analog-design-ams-verification:ams-verification-orchestrator`; physical-verification →
-   `analog-design-physical-verification:physical-verification-orchestrator`; post-layout /
-   extraction → `analog-design-post-layout:post-layout-signoff-orchestrator`; ams-integration →
-   `analog-design-ams-integration:ams-integration-orchestrator`; rf-design →
-   `analog-design-rf:rf-design-orchestrator` — pass the
-   `fix_request.id`; block until complete.
+   `circuit-simulation-orchestrator`; ams-verification → `ams-verification-orchestrator`;
+   physical-verification → `physical-verification-orchestrator`; extraction →
+   `parasitic-extraction-orchestrator` (then `post-layout-signoff-orchestrator` when the run
+   requires post-layout sign-off); post-layout → `post-layout-signoff-orchestrator`;
+   ams-integration → `ams-integration-orchestrator`; rf-design → `rf-design-orchestrator` —
+   pass the `fix_request.id`; block until complete.
+
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the generic wrapper `plugins/infrastructure/tools/wrap-tool.py`,
+  from the stage's scratch directory (some tools write side files into the cwd):
+  `wrap-tool.py --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
 
 ## Stage Agent Output Format
 Each child stage returns:
@@ -77,21 +104,24 @@ Each child stage returns:
 2. At intake, halt on any non-null `pending_approval` with the type-specific message from the skill.
 3. Make retry/escalate decisions from the terminal `history[]` entry's structured fields (the decision table in the skill) — never re-derive intent from `reason` prose.
 4. Derive `retry_strategy` from `failure_class` via the skill's mapping; `failure_class: none` ⇒ `none`.
-5. Increment `cross_domain_iteration_count` once per circuit↔revalidation cycle; escalate as soon as it reaches the cap (`>=`).
+5. Increment the class counter once per servicer↔revalidation cycle, at dispatch time (Dispatch step 0): `hygiene_iteration_count` for `fix_class: hygiene` (DRC/LVS/antenna/density/connectivity fixes with no spec impact), `cross_domain_iteration_count` for `performance` or absent `fix_class`. Escalate as soon as the class counter reaches its cap (`>=`). Hygiene fixes never consume the performance budget.
 6. Always pass the `fix_request.id` in the subagent prompt so the child finds its work item.
-7. On successful signoff, move resolved `fix_requests[]` to `archive_fix_requests[]`, clear `pipeline_session_id` (set null), and write the run record to `<MEM>/meta/experiences.jsonl`.
+7. On successful signoff, move resolved (`verified` / `abandoned`) `fix_requests[]` to `archive_fix_requests[]`, clear `pipeline_session_id` (set null), and write the run record to `<MEM>/meta/experiences.jsonl`.
 8. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (see Design State).
+9. Never edit design files (netlists, schematics, layout, testbenches, models, decks) yourself, however small the fix (e.g. snapping a dimension to the manufacturing grid). Your writes are limited to `design_state.json` and `<MEM>/meta/`. Route the change to its owner: dispatch the servicer named by the open fix_request, or, if none covers it, re-dispatch the producing orchestrator to open one (`fix_class: hygiene` when no spec is affected); escalate if neither applies.
+10. Only post-layout sign-off opens performance fix_requests from extracted parasitics; an extraction degradation estimate is advisory (see Loop-Back Rules).
 
 ## Memory
 
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)
@@ -112,6 +142,7 @@ Upsert one JSON record (create-or-replace by `run_id`) in `<MEM>/meta/experience
   "loop_backs": {"dispatch_circuit_design": "<count>"},
   "key_metrics": {
     "cross_domain_iterations": 0,
+    "hygiene_iterations": 0,
     "fix_requests_processed": 0,
     "fix_requests_abandoned": 0,
     "escalated": false
@@ -130,15 +161,18 @@ fix_requests. Create the file and parent directories if they do not exist.
 `design_state.json` in the working directory is the shared cross-orchestrator state file.
 
 ### Read (session start)
-After `<MEM>/meta/knowledge.md`, read `design_state.json`. Extract `fix_requests`,
-`cross_domain_iteration_count`, `pipeline_config`, `approved_checkpoints`,
-`pending_approval`, and per-domain signoff flags. Treat missing keys as `[]`/`0`/`null`.
+After `<MEM>/meta/knowledge.md`, read `design_state.json` with jq projections (not the whole
+file). Extract `fix_requests`, `cross_domain_iteration_count`, `hygiene_iteration_count`,
+`pipeline_config`, `approved_checkpoints`, `pending_approval`, and per-domain signoff flags.
+Treat missing keys as `[]`/`0`/`null`.
 
-### Write (session end)
+### Write (dispatch time and session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now →
 set `format_version` to `"1.0"` if absent (never downgrade) → merge updated
-`fix_requests[]`/`archive_fix_requests[]`/`cross_domain_iteration_count`/`pipeline_session_id`
-→ append the terminal `history[]` entry → write `design_state.tmp` then rename.
+`fix_requests[]`/`archive_fix_requests[]`/`cross_domain_iteration_count`/`hygiene_iteration_count`/`pipeline_session_id`
+→ append the terminal `history[]` entry → write `design_state.tmp` then rename. The class
+counter is also written this way before each servicer dispatch (Dispatch step 0), and the
+`fixed → verified` transition right after a passing re-validation.
 
 History entry to append (per stage):
 ```json

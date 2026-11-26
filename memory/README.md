@@ -17,7 +17,9 @@ in this priority order:
 2. the `$CHIP_DESIGN_MEMORY_ROOT` environment variable
 3. the central default `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`
    (Windows: `%LOCALAPPDATA%\chip-design-agents\analog\memory`)
-4. this in-repo `memory/` tree as a seed fallback (only if the central root is unwritable)
+
+This in-repo tree is never used as a live root (an unwritable root is an error, not a fallback),
+and agents never read a workspace `memory/` directory, which may belong to another suite.
 
 On first resolution the central root is created and each `<domain>/knowledge.md` here is copied
 in **if absent** (accumulated data is never overwritten; runtime `experiences.jsonl`/`run_state.md`

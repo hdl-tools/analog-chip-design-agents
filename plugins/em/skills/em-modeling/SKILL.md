@@ -31,9 +31,9 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/em/knowledge.md` — known meshing recipes, passivity/fit fixes, de-embedding patterns,
+1. `<MEM>/em/knowledge.md` — known meshing recipes, passivity/fit fixes, de-embedding patterns,
    solver-selection rules, and PDK/tool quirks. Incorporate its guidance into every stage.
-2. `memory/em/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/em/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -274,7 +274,7 @@ validation entirely when invoked in re-solve / fix-servicing mode.
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/em/run_state.md` as the **first action**:
+Write `<MEM>/em/run_state.md` as the **first action**:
 ```markdown
 run_id:      em_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -286,7 +286,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/em/experiences.jsonl` keyed by
+After each stage completes, upsert one JSON record in `<MEM>/em/experiences.jsonl` keyed by
 `run_id`. `key_metrics` fields: `q_factor`, `srf_ghz`, `fit_error_pct`. Set
 `signoff_achieved: false` until em_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.
