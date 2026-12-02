@@ -59,8 +59,11 @@ def get(d, path):
 
 def gate(state, stage, decision):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
-    if decision != "proceed" or stage != "architecture_signoff" or not get(state, "constraints.closed_loop"):
+    if decision != "proceed" or stage not in ("architecture_signoff", "topology_selection"):
         return []
+    if not (get(state, "constraints.closed_loop") or get(state, "architecture.loop_budget")):
+        return ["constraints.closed_loop missing: write the design state before recording sign-off"] \
+            if stage == "architecture_signoff" and get(state, "architecture") is None else []
     lb = "architecture.loop_budget."
     bad = [lb + k + " missing" for k in ("contract", "requires_simulation", "t_slew_s")
            if not get(state, lb + k)]

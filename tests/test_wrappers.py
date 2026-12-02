@@ -251,6 +251,12 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
                                              requires_simulation=["pm_deg"])
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+    (tmp_path / "design_state.json").write_text("{}")
+    assert _stage_done(args, tmp_path, mem)[0].returncode == 3
+    st["architecture"]["loop_budget"].pop("contract")
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    topo = ["--agent", "circuit-design-orchestrator", "--stage", "topology_selection", "--decision", "proceed"]
+    assert _stage_done(topo, tmp_path, mem)[0].returncode == 3
 
 
 def test_agents_never_use_repo_relative_wrapper_path():
