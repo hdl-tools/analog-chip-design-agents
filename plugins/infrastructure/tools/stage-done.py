@@ -59,7 +59,12 @@ def get(d, path):
 
 def gate(state, stage, decision):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
-    if decision != "proceed" or stage not in ("architecture_signoff", "topology_selection"):
+    if decision != "proceed":
+        return []
+    if stage == "device_sizing" and not any(h.get("stage") == "topology_selection" and
+                                            h.get("decision") == "proceed" for h in state.get("history") or []):
+        return ["topology_selection not recorded: record it (gated) before device_sizing"]
+    if stage not in ("architecture_signoff", "topology_selection"):
         return []
     if not (get(state, "constraints.closed_loop") or get(state, "architecture.loop_budget")):
         return ["constraints.closed_loop missing: write the design state before recording sign-off"] \

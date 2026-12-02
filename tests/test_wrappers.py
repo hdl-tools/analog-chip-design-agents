@@ -219,15 +219,15 @@ def test_stage_done_history_memory_and_provenance(tmp_path):
     vco = tmp_path / "circuit" / "vco.ckt"
     vco.write_text("rdeg_l=30u\n")
     common = ["--agent", "circuit-design-orchestrator", "--domain", "circuit", "--decision", "proceed"]
-    res, out = _stage_done(common + ["--stage", "device_sizing", "--produced", "vco.ckt"],
+    res, out = _stage_done(common + ["--stage", "biasing", "--produced", "vco.ckt"],
                            tmp_path / "circuit", mem)
     assert res.returncode == 0, res.stderr
     res, out = _stage_done(common + ["--stage", "design_review"], tmp_path, mem)
     st = json.loads((tmp_path / "design_state.json").read_text())
-    assert [h["stage"] for h in st["history"]] == ["device_sizing", "design_review"]
-    assert st["artifacts"]["circuit/vco.ckt"]["stage"] == "device_sizing"
+    assert [h["stage"] for h in st["history"]] == ["biasing", "design_review"]
+    assert st["artifacts"]["circuit/vco.ckt"]["stage"] == "biasing"
     lines = (mem / "circuit" / "experiences.jsonl").read_text().splitlines()
-    assert len(lines) == 1 and json.loads(lines[0])["stages_completed"] == ["device_sizing", "design_review"]
+    assert len(lines) == 1 and json.loads(lines[0])["stages_completed"] == ["biasing", "design_review"]
     assert "last_stage: design_review" in (mem / "circuit" / "run_state.md").read_text()
     vco.write_text("rdeg_l=105u\n")
     sim = ["--agent", "circuit-simulation-orchestrator", "--domain", "sim", "--decision", "proceed",
@@ -257,6 +257,9 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     topo = ["--agent", "circuit-design-orchestrator", "--stage", "topology_selection", "--decision", "proceed"]
     assert _stage_done(topo, tmp_path, mem)[0].returncode == 3
+    sizing = ["--agent", "circuit-design-orchestrator", "--stage", "device_sizing", "--decision", "proceed"]
+    res, out = _stage_done(sizing, tmp_path, mem)
+    assert res.returncode == 3 and "topology_selection" in out["unmet_signoff"][0], out
 
 
 def test_agents_never_use_repo_relative_wrapper_path():
