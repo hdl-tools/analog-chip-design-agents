@@ -12,6 +12,8 @@ entry to design_state.json (found like wrap-tool: $DESIGN_STATE, else cwd and it
 records sha256 of --produced files under artifacts{}, and checks every --used file against
 artifacts{}: a file edited after it was recorded fails with exit 3 and nothing is written,
 so a stage never consumes or signs off a netlist other than the one it budgeted/verified.
+`architecture_signoff --decision proceed` on a closed-loop design also needs loop_budget.contract,
+requires_simulation and t_slew_s < closed_loop.lock_time_max_s (exit 3 otherwise).
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 """
 import argparse, datetime, hashlib, importlib.util, json, os, sys
@@ -47,6 +49,25 @@ def stale(state, files, root):
     arts = state.get("artifacts") or {}
     return [(f, "not recorded" if key(f, root) not in arts else "changed since recorded")
             for f in files if (arts.get(key(f, root)) or {}).get("sha256") != sha(f)]
+
+
+def get(d, path):
+    for k in path.split("."):
+        d = d.get(k) if isinstance(d, dict) else None
+    return d
+
+
+def gate(state, stage, decision):
+    """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
+    if decision != "proceed" or stage != "architecture_signoff" or not get(state, "constraints.closed_loop"):
+        return []
+    lb = "architecture.loop_budget."
+    bad = [lb + k + " missing" for k in ("contract", "requires_simulation", "t_slew_s")
+           if not get(state, lb + k)]
+    slew, tmax = get(state, lb + "t_slew_s"), get(state, "constraints.closed_loop.lock_time_max_s")
+    if isinstance(slew, (int, float)) and isinstance(tmax, (int, float)) and slew >= tmax:
+        bad.append(f"t_slew_s {slew:g} >= lock_time_max_s {tmax:g}: acquisition does not close")
+    return bad
 
 
 def write_state(path, state):
@@ -110,6 +131,10 @@ def main():
         print(json.dumps({"ok": False, "stale": [f"{f}: {why}" for f, why in bad],
                           "hint": "reconcile: re-run the stage that owns the file, or re-record it "
                                   "with --produced before consuming it"}, indent=2))
+        return 3
+    unmet = gate(state, a.stage, a.decision)
+    if unmet:
+        print(json.dumps({"ok": False, "unmet_signoff": unmet}, indent=2))
         return 3
     now = datetime.datetime.now(datetime.timezone.utc)
     arts = state.setdefault("artifacts", {})

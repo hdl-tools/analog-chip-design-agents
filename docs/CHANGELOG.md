@@ -14,6 +14,7 @@
 
 ### Fixed (r2 dispatch 1, G21-G23)
 
+- **Architecture sign-off gate (G33).** The architecture agent's sign-off list now requires `loop_budget.contract`, `requires_simulation` and an acquisition slew `t_slew_s` within the lock time. `stage-done` refuses `architecture_signoff --decision proceed` on a closed-loop design until they hold.
 - **Queues keyed by tool name (G32).** `wrap-tool` looks a queue up by `--class`, then the profile/tool name and its `extends` chain (`adice5` → `adice`), then the class, then `default`. adice and spectre share class `spice` but need different site queues.
 - **`stage-done` records each stage (G13, G25, G29).** It is a new tool linked next to `wrap-tool`. One call per stage does three things:
   - appends the history entry;

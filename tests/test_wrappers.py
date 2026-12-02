@@ -237,6 +237,22 @@ def test_stage_done_history_memory_and_provenance(tmp_path):
     assert len(json.loads((tmp_path / "design_state.json").read_text())["history"]) == 2
 
 
+def test_stage_done_architecture_signoff_gate(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}},
+          "architecture": {"loop_budget": {"t_slew_s": 7e-6}}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", "analog-architecture-orchestrator", "--stage", "architecture_signoff",
+            "--decision", "proceed"]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert res.returncode == 3 and len(out["unmet_signoff"]) == 3, out
+    st["architecture"]["loop_budget"].update(t_slew_s=2e-6, contract={"icp_a": [1e-6, 2e-6]},
+                                             requires_simulation=["pm_deg"])
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
 def test_agents_never_use_repo_relative_wrapper_path():
     bad = [a.name for a in REPO.glob("plugins/*/agents/*.md")
            if "plugins/infrastructure/tools/wrap-tool.py" in a.read_text()]

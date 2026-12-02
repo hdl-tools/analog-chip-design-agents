@@ -87,6 +87,12 @@ runs forward to `architecture_signoff` and hands off the per-block spec contract
 - Closed loop (PLL / any feedback loop): `constraints.closed_loop` written; the loop budget
   (L(s) with every pole, see the skill) meets `pm_min_deg`, lock time and ripple for every N in
   `n_values` across the Kvco/Icp extremes
+- Closed loop: acquisition budgeted — `loop_budget.t_slew_s` (`C_total·ΔV_tune/Icp`, worst start-to-lock
+  vtune swing) plus settling ≤ `closed_loop.lock_time_max_s`; a linear-settling estimate alone fails
+- Closed loop: `loop_budget.contract` (assumed block-parameter ranges, e.g. `kvco_hz_per_v`, `icp_a`,
+  `v_tune_lock_v`) and `loop_budget.requires_simulation` (e.g. `["pm_deg", "lock_time_s", "ripple_v"]`)
+  written. `stage-done` refuses `architecture_signoff` with `--decision proceed` when these are missing
+  or `t_slew_s ≥ lock_time_max_s`
 - `constraints.parasitic_margin` written (default guard-band when the user gave none)
 - `constraints.ground_domains` written whenever the block has more than one ground/supply domain
 
@@ -208,7 +214,8 @@ per-block `constraints.specs` source):
 }
 ```
 `loop_budget` (closed-loop chains only): `{kvco_hz_per_v: [min, max], icp_a, lf: {...},
-ugb_hz, pm_deg_worst, lock_time_s_est, ripple_v_est, poles_modelled: [...]}`.
+ugb_hz, pm_deg_worst, lock_time_s_est, t_slew_s, ripple_v_est, poles_modelled: [...],
+contract: {<param>: [min, max]}, requires_simulation: [...]}`.
 
 Constraints written by architecture (merge into `constraints`; never overwrite a non-null
 user value): `closed_loop` (closed-loop chains), `parasitic_margin` (always; default guard-band
