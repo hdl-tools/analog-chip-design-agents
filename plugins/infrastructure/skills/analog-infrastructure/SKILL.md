@@ -152,8 +152,11 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
     "job_shell": "bash", "job_group": null, "job_setup": null, "submit": null, "lint": {},
     "wrapper": "/abs/path/wrap-tool.py"}
    ```
-   Queue keys are tool classes (`class` in `tool-profiles.json`), never tool names; a tool
-   whose class needs a different queue than its default gets `--class` at the call site.
+   Queue keys are tool profile names (`adice`, `spectre`, `calibre`) or classes (`class` in
+   `tool-profiles.json`); lookup order is `--class`, profile/tool name, class, `default`. Key a
+   tool by name when its site queue differs from others in its class (adice vs spectre are both
+   `spice`). When the command is a shell (`bash -c '...'`), pass `--profile <tool>` so the queue
+   and parser match the tool inside.
 10. Gate: `wrap-tool --check` must print `"ok": true`; then probe the farm with
     `wrap-tool --farm --stage compute_discovery -- hostname` (exit 0 and a non-null `job.id`).
     On errors fix the object per the messages (e.g. set `submit`) and re-check.

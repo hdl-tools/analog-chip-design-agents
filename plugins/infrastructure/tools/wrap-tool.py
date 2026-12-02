@@ -13,7 +13,8 @@ submits the command as one blocking job per pipeline_config.compute in
 ${DESIGN_STATE:-./design_state.json}: scheduler lsf|slurm|sge|none, queues{<class>|default},
 job_group, job_shell, job_setup (shell line run in the job before the tool), submit (argv
 template replacing the built-in submit flags; {queue} {log} {job_group} {name}), required,
-local_fallback, lint ({".ext": [argv with {file}]}: every existing file argument with that
+local_fallback; queues are looked up by --class, then profile/tool name (adice, spectre),
+then profile class (spice), then default; lint ({".ext": [argv with {file}]}: every existing file argument with that
 extension, also inside a quoted `bash -c` string, is linted locally first; a non-zero linter exit
 prints status LINT_FAIL, exit code 4, and nothing is submitted). The job runs in the current directory and must
 see it (shared filesystem). Exit code = tool exit code; 1 = tool not found (local);
@@ -87,8 +88,9 @@ def check(state, profiles):
         q = {}
     classes = sorted({p.get("class") for p in profiles.values() if isinstance(p, dict) and p.get("class")})
     unknown = sorted(set(q) - set(classes) - {"default"})
+    unknown = [k for k in unknown if k not in profiles]
     if unknown:
-        warn.append(f"queue keys {unknown} are not profile classes {classes}; they are used only via --class")
+        warn.append(f"queue keys {unknown} are neither tool profiles nor classes {classes}; they are used only via --class")
     if sched not in (None, "none") and not q.get("default"):
         miss = [k for k in classes if k != "default" and not q.get(k)]
         if miss:
@@ -138,9 +140,9 @@ def run_local(cmd, log):
             return 127
 
 
-def submit_cmd(c, cls, script, log):
+def submit_cmd(c, keys, script, log):
     q = c.get("queues") or {}
-    queue = q.get(cls) or q.get("default")
+    queue = next((q[k] for k in [*keys, "default"] if k and q.get(k)), None)
     run = shlex.split(c["job_shell"]) + [script] if c.get("job_shell") else [script]
     if c.get("submit"):
         f = {"queue": queue or "", "log": log + ".sched", "job_group": c.get("job_group") or "",
@@ -161,7 +163,7 @@ def submit_cmd(c, cls, script, log):
     return None, queue
 
 
-def run_farm(cmd, log, cls, stage):
+def run_farm(cmd, log, keys, stage):
     c = compute_cfg()
     required, fallback = bool(c.get("required")), bool(c.get("local_fallback"))
     script = log[:-4] + ".job.sh"
@@ -170,7 +172,7 @@ def run_farm(cmd, log, cls, stage):
                             f"cd {shlex.quote(os.getcwd())}\n" + (setup + "\n" if setup else "")
                             + f"{shlex.join(cmd)} >{shlex.quote(log)} 2>&1\n")
     os.chmod(script, 0o755)
-    sub, queue = submit_cmd(c, cls, script, log)
+    sub, queue = submit_cmd(c, keys, script, log)
     submitted = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     jid, out = None, ""
     if sub is None:
@@ -264,7 +266,12 @@ def main():
     log = str(Path(log).resolve())
     stage = a.stage or os.environ.get("WRAP_STAGE")
     if a.farm:
-        rc, out["job"] = run_farm(cmd, log, getattr(a, "class") or prof.get("class", "default"), stage)
+        keys, p, profiles = [getattr(a, "class"), tool.lower()], pname, load_profiles()
+        while p and p not in keys[2:]:
+            keys.append(p)
+            p = profiles.get(p, {}).get("extends")
+        keys.append(prof.get("class"))
+        rc, out["job"] = run_farm(cmd, log, keys, stage)
     else:
         rc = run_local(cmd, log)
     text = Path(log).read_text(errors="replace")

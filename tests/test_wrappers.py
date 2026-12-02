@@ -190,6 +190,21 @@ def test_lint_fail_skips_submit(tmp_path):
     assert out["ok"], out
 
 
+def test_queue_by_tool_name_before_class(tmp_path):
+    _exe(tmp_path, "bsub", 'echo "$@" > "$PWD/argv"; echo "Job <7> is submitted."; shift 4; "$@"\n')
+    _exe(tmp_path, "spectre", "echo ok\n")
+    _exe(tmp_path, "adice5", "echo ok\n")
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
+           submit=["bsub", "-q", "{queue}", "-K"],
+           queues={"adice": "q_adice", "spectre": "q_rf", "spice": "q_spice", "default": "q1"})
+    for args, q in ((["--", "spectre", "x"], "q_rf"), (["--", "adice5", "x"], "q_adice"),
+                    (["--profile", "adice", "--", "bash", "-c", "adice5 x"], "q_adice"),
+                    (["--", "bash", "-c", "true"], "q1")):
+        res, out = _run(args, tmp_path, [tmp_path])
+        assert (tmp_path / "argv").read_text().split()[1] == q, (args, out)
+    assert _run(["--check"], tmp_path, [tmp_path])[1]["ok"]
+
+
 def _stage_done(args, cwd, mem):
     res = subprocess.run([sys.executable, str(TOOLS / "stage-done.py"), *args, "--memory-root", str(mem)],
                          cwd=cwd, capture_output=True, text=True, timeout=60)
