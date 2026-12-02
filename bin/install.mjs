@@ -155,12 +155,14 @@ function seedMemory() {
 // Linked into the durable payload (the npx package root is a temp dir).
 function linkWrapper() {
   const bin = process.env.ANALOG_AGENTS_BIN || join(homedir(), ".local", "bin");
-  const target = join(ensureDurablePayload(), "plugins", "infrastructure", "tools", "wrap-tool.py");
-  const link = join(bin, "wrap-tool");
+  const tools = join(ensureDurablePayload(), "plugins", "infrastructure", "tools");
   mkdirSync(bin, { recursive: true });
-  rmSync(link, { force: true });
-  symlinkSync(target, link);
-  console.log(`\n  [OK] ${link} -> ${target}`);
+  for (const [name, file] of [["wrap-tool", "wrap-tool.py"], ["stage-done", "stage-done.py"]]) {
+    const link = join(bin, name);
+    rmSync(link, { force: true });
+    symlinkSync(join(tools, file), link);
+    console.log(`  [OK] ${link} -> ${join(tools, file)}`);
+  }
   if (!(process.env.PATH || "").split(":").includes(bin)) {
     console.log(`  [WARN] ${bin} is not on PATH; add it so agents can run wrap-tool.`);
   }

@@ -176,6 +176,52 @@ def test_check_compute(tmp_path):
     assert res.returncode == 0 and out["ok"] and out["wrapper"].endswith("wrap-tool.py"), out
 
 
+def test_lint_fail_skips_submit(tmp_path):
+    _exe(tmp_path, "bsub", 'echo SUBMITTED > "$PWD/submitted"\n')
+    _exe(tmp_path, "lintuse", 'grep -q BAD "$1" && { echo "line 3: syntax error"; exit 1; }; exit 0\n')
+    (tmp_path / "bad.use").write_text("go\nBAD\n")
+    (tmp_path / "ok.use").write_text("go\n")
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+           lint={".use": ["lintuse", "{file}"]})
+    res, out = _run(["--", "bash", "-c", ". env.sh; adice5 -b bad.use"], tmp_path, [tmp_path])
+    assert res.returncode == 4 and out["status"] == "LINT_FAIL", out
+    assert "bad.use" in out["errors"][0] and not (tmp_path / "submitted").exists()
+    res, out = _run(["--check"], tmp_path, [tmp_path])
+    assert out["ok"], out
+
+
+def _stage_done(args, cwd, mem):
+    res = subprocess.run([sys.executable, str(TOOLS / "stage-done.py"), *args, "--memory-root", str(mem)],
+                         cwd=cwd, capture_output=True, text=True, timeout=60)
+    return res, json.loads(res.stdout)
+
+
+def test_stage_done_history_memory_and_provenance(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    _state(tmp_path, scheduler="none")
+    (tmp_path / "circuit").mkdir()
+    vco = tmp_path / "circuit" / "vco.ckt"
+    vco.write_text("rdeg_l=30u\n")
+    common = ["--agent", "circuit-design-orchestrator", "--domain", "circuit", "--decision", "proceed"]
+    res, out = _stage_done(common + ["--stage", "device_sizing", "--produced", "vco.ckt"],
+                           tmp_path / "circuit", mem)
+    assert res.returncode == 0, res.stderr
+    res, out = _stage_done(common + ["--stage", "design_review"], tmp_path, mem)
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    assert [h["stage"] for h in st["history"]] == ["device_sizing", "design_review"]
+    assert st["artifacts"]["circuit/vco.ckt"]["stage"] == "device_sizing"
+    lines = (mem / "circuit" / "experiences.jsonl").read_text().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["stages_completed"] == ["device_sizing", "design_review"]
+    assert "last_stage: design_review" in (mem / "circuit" / "run_state.md").read_text()
+    vco.write_text("rdeg_l=105u\n")
+    sim = ["--agent", "circuit-simulation-orchestrator", "--domain", "sim", "--decision", "proceed",
+           "--stage", "corner_analysis", "--used", "circuit/vco.ckt"]
+    res, out = _stage_done(sim, tmp_path, mem)
+    assert res.returncode == 3 and "changed since recorded" in out["stale"][0], out
+    assert len(json.loads((tmp_path / "design_state.json").read_text())["history"]) == 2
+
+
 def test_agents_never_use_repo_relative_wrapper_path():
     bad = [a.name for a in REPO.glob("plugins/*/agents/*.md")
            if "plugins/infrastructure/tools/wrap-tool.py" in a.read_text()]

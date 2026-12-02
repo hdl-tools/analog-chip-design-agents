@@ -583,6 +583,7 @@ fi  # end ChipAgents block
 WRAP_BIN="${ANALOG_AGENTS_BIN:-$HOME/.local/bin}"
 mkdir -p "$WRAP_BIN"
 ln -sfn "$REPO_DIR/plugins/infrastructure/tools/wrap-tool.py" "$WRAP_BIN/wrap-tool"
+ln -sfn "$REPO_DIR/plugins/infrastructure/tools/stage-done.py" "$WRAP_BIN/stage-done"
 echo ""
 echo "  [OK] $WRAP_BIN/wrap-tool -> $REPO_DIR/plugins/infrastructure/tools/wrap-tool.py"
 case ":$PATH:" in

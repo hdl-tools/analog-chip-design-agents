@@ -55,6 +55,8 @@ plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-de
    `route_to` hint: `behavioral-modeling` → `behavioral-modeling-orchestrator`;
    `custom-layout` → `custom-layout-orchestrator`;
    `em-modeling` → `em-modeling-orchestrator` (re-solves the passive);
+   `analog-architecture` → `analog-architecture-orchestrator` (re-budgets with the measured block
+   parameters, then dispatch `circuit-design-orchestrator` to implement the new budget before re-validation);
    otherwise (default/absent) → `circuit-design-orchestrator`.
 2. **Re-validation** — chosen by the producer (`created_by`): simulation →
    `circuit-simulation-orchestrator`; ams-verification → `ams-verification-orchestrator`;
@@ -63,6 +65,11 @@ plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-de
    requires post-layout sign-off); post-layout → `post-layout-signoff-orchestrator`;
    ams-integration → `ams-integration-orchestrator`; rf-design → `rf-design-orchestrator` —
    pass the `fix_request.id`; block until complete.
+3. **Record check** — a dispatched orchestrator is done only when each stage it reports has a
+   `history[]` entry from that agent with a non-null `memory_record` (written by `stage-done`).
+   Missing entries: re-dispatch it once to record them; then escalate. Also run
+   `stage-done --verify` on the netlists named in the fix_request before re-validation; a stale
+   file means the servicer's change was not applied or not recorded.
 
 ## Compute
 
@@ -73,6 +80,16 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   in a parent directory, or set `DESIGN_STATE`):
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent analog-pipeline-orchestrator --domain meta --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
   It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
   `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
   the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and

@@ -105,6 +105,9 @@ and does not require a `pdk`.
    - Kvco is a range: take `[min, max]` across the tuning range and corners, not one point. Icp, R, C1, C2 come from the spec and Kvco range: choose the unity-gain bandwidth `ωc ≤ 2π·f_ref/10`, place the zero `1/(R·C1)` ≈ `ωc/4` and the pole `≈ 4·ωc`, then solve Icp for `|L(jωc)| = 1`.
    - Evaluate PM, lock time (to `lock_window_ppm`) and ripple (`≈ Icp·Δt_on·mismatch / C2` per reference cycle) for **every** N in `closed_loop.n_values` × Kvco min/max; the budget closes only when the worst point meets `pm_min_deg`, `lock_time_max_s`, `ripple_max_v`.
    - Check the VCO range covers `N_max · f_ref` at the slow corner and `N_min · f_ref` at the fast corner, with the `parasitic_margin.speed_derate` applied.
+   - Budget **acquisition**, not only the linear loop: the worst-case lock time from `en_i` rise includes the large-signal slew of vtune across its whole range, `t_slew ≈ C_total·ΔV_tune / Icp` (ΔV_tune from start voltage to the lock voltage at the slow/fast extreme), plus about 4/(ζ·ωc) settling. A budget whose linear PM passes but whose slew time exceeds `lock_time_max_s` does not close.
+   - Write every assumed block parameter the budget depends on as a contract range in `architecture.loop_budget.contract`, e.g. `{"kvco_hz_per_v": [min, max], "icp_a": [min, max], "v_tune_lock_v": [min, max]}`. Circuit-design must loop back here when a measured value leaves its range.
+   - An analytic budget is not a PM sign-off: list the figures it predicts (PM, lock time, ripple) in `architecture.loop_budget.requires_simulation`, so circuit-simulation reports them from simulation.
    - A conclusion drawn from an idealised model (e.g. "a fixed Icp cannot reach the PM target") is medium confidence: record the model and its assumptions in `architecture.loop_budget` and let circuit-design confirm at transistor level before changing the architecture.
 
 ### QoR Metrics to Evaluate

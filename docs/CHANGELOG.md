@@ -14,6 +14,17 @@
 
 ### Fixed (r2 dispatch 1, G21-G23)
 
+- **`stage-done` records each stage (G13, G25, G29).** It is a new tool linked next to `wrap-tool`. One call per stage does three things:
+  - appends the history entry;
+  - hashes the files the stage produced under `artifacts{}`;
+  - upserts the memory record (`experiences.jsonl`, `run_state.md`).
+  `--used` refuses to record a stage whose input changed since its owner recorded it, and `--verify` checks files on demand. All 16 agents must call it. The pipeline treats a dispatch with no records as not done, and verifies the fix_request's netlists before re-validation.
+- **No design reuse from outside the run (G26).** Agents work only from SPEC.md, the design state and the run directory. A reused external design must be named by the spec or the user, and is recorded in `provenance.external_sources`. Trial variants go under `candidates/`.
+- **Contract loop-back to architecture (G27).**
+  - The loop budget writes `loop_budget.contract` ranges and `requires_simulation`, and budgets the acquisition slew.
+  - Circuit-design and simulation open `route_to: analog-architecture` when a measured Kvco or Icp leaves its range, and the pipeline routes those to the architecture orchestrator.
+  - PM sign-off must come from a simulated PM.
+- **Lint before submit (G28).** `compute.lint` maps a file extension to a linter argv. `wrap-tool` lints matching file arguments, including those inside `bash -c`, and returns LINT_FAIL (exit 4) without submitting. The infrastructure stage discovers the site linters.
 - **ChipAgents dropped every analog agent profile (G24).** ChipAgents takes
   `model: small|medium|large`; `install.sh --ide chipagents` now maps the Claude aliases
   (haiku/sonnet/opus) in the installed copies, so all 16 orchestrators load again.

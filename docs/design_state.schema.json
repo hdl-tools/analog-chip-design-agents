@@ -93,7 +93,8 @@
         "job_group": { "type": ["string", "null"] },
         "job_setup": { "type": ["string", "null"] },
         "submit": { "type": ["array", "null"], "items": { "type": "string" }, "minItems": 1 },
-        "wrapper": { "type": "string" }
+        "wrapper": { "type": "string" },
+        "lint": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
       }
     },
     "job": {

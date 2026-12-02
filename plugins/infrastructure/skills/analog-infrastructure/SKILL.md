@@ -137,13 +137,19 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
    `{name}`; the job script is appended.
 8. `wrapper`: `readlink -f "$(command -v wrap-tool)"`. `wrap-tool` is put on PATH by the suite's
    `install.sh`; if it is missing, FAIL and escalate (re-run `install.sh`). Never write a
-   substitute wrapper or submit script.
+   substitute wrapper or submit script. `stage-done` (stage/history/memory recorder) is linked
+   next to it; verify `command -v stage-done`.
+8a. `lint`: map each netlist/control-file extension to a syntax linter that the site or tool
+   ships (an argv containing `{file}`), e.g. `{".use": ["sh", "/abs/check_use_syntax.sh", "{file}"],
+   ".ckt": ["sh", "/abs/check_ckt_syntax.sh", "{file}"]}`; `{}` when none is found. `wrap-tool`
+   lints matching file arguments locally before submitting and returns LINT_FAIL (exit 4)
+   instead of spending a farm job on a syntax error.
 9. Write exactly this object (keys and value types) to `design_state.json`
    `.pipeline_config.compute`, not to a top-level `compute`, before `tool_discovery`:
    ```json
    {"scheduler": "lsf", "required": true, "local_fallback": false,
     "queues": {"spice": "<q>", "rf_spice": "<q>", "pv": "<q>", "pex": "<q>", "layout": "<q>", "default": "<q>"},
-    "job_shell": "bash", "job_group": null, "job_setup": null, "submit": null,
+    "job_shell": "bash", "job_group": null, "job_setup": null, "submit": null, "lint": {},
     "wrapper": "/abs/path/wrap-tool.py"}
    ```
    Queue keys are tool classes (`class` in `tool-profiles.json`), never tool names; a tool

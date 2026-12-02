@@ -13,7 +13,9 @@ submits the command as one blocking job per pipeline_config.compute in
 ${DESIGN_STATE:-./design_state.json}: scheduler lsf|slurm|sge|none, queues{<class>|default},
 job_group, job_shell, job_setup (shell line run in the job before the tool), submit (argv
 template replacing the built-in submit flags; {queue} {log} {job_group} {name}), required,
-local_fallback. The job runs in the current directory and must
+local_fallback, lint ({".ext": [argv with {file}]}: every existing file argument with that
+extension, also inside a quoted `bash -c` string, is linted locally first; a non-zero linter exit
+prints status LINT_FAIL, exit code 4, and nothing is submitted). The job runs in the current directory and must
 see it (shared filesystem). Exit code = tool exit code; 1 = tool not found (local);
 125 = submit failed and local runs are not allowed. Logs go to --log-dir, $WRAP_LOG_DIR or
 ./wrap-logs; `job` in the JSON is one `jobs[]` ledger entry.
@@ -96,12 +98,35 @@ def check(state, profiles):
         err.append("submit must be a non-empty argv list of strings ({queue} {log} {job_group} {name})")
     if c.get("job_setup") is not None and not isinstance(c.get("job_setup"), str):
         err.append("job_setup must be a shell line (string) or null")
+    for ext, argv in (c.get("lint") or {}).items():
+        if not (ext.startswith(".") and isinstance(argv, list) and "{file}" in " ".join(map(str, argv))):
+            err.append(f"lint[{ext!r}] must be an argv list containing {{file}}, keyed by '.ext'")
+        elif not shutil.which(argv[0]):
+            err.append(f"lint[{ext!r}]: {argv[0]} not on PATH")
     if c.get("required") and sched == "none":
         err.append("required is true but scheduler is none")
     client = (sub or [None])[0] or {"lsf": "bsub", "slurm": "sbatch", "sge": "qsub"}.get(sched)
     if client and not shutil.which(client):
         err.append(f"submit client not on PATH: {client}")
     return err, warn
+
+
+def lint(c, cmd):
+    """Run compute.lint on file arguments; return the failing (file, output) pairs."""
+    rules = c.get("lint") or {}
+    files = []
+    for arg in cmd:
+        for tok in shlex.split(arg) if " " in arg else [arg]:
+            tok = tok.rstrip(";")
+            if Path(tok).suffix in rules and Path(tok).is_file() and tok not in files:
+                files.append(tok)
+    bad = []
+    for f in files:
+        argv = [x.replace("{file}", f) for x in rules[Path(f).suffix]]
+        p = subprocess.run(argv, capture_output=True, text=True)
+        if p.returncode:
+            bad.append((f, (p.stdout + p.stderr).strip().splitlines()[-10:]))
+    return bad
 
 
 def run_local(cmd, log):
@@ -226,6 +251,12 @@ def main():
         out["errors"] = [f"tool not found: {cmd[0]}"]
         print(json.dumps(out, indent=2))
         return 1
+    bad = lint(c, cmd)
+    if bad:
+        out.update(status="LINT_FAIL", exit_code=4,
+                   errors=[f"{f}: {' | '.join(msg)}" for f, msg in bad][:10])
+        print(json.dumps(out, indent=2))
+        return 4
     d = Path(a.log_dir or os.environ.get("WRAP_LOG_DIR") or "wrap-logs")
     d.mkdir(parents=True, exist_ok=True)
     fd, log = tempfile.mkstemp(prefix=f"{tool}-", suffix=".log", dir=d)
