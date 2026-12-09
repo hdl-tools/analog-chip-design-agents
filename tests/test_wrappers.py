@@ -269,8 +269,11 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
 
-    def sd(agent, stage):
-        return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed"], tmp_path, mem)[0].returncode
+    def sd(agent, stage, *extra):
+        if stage == "device_sizing" and not extra:
+            extra = ("--metrics", '{"kvco": [1.2, 1.8]}')
+        return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed", *extra],
+                           tmp_path, mem)[0].returncode
     arch, cd = "analog-architecture-orchestrator", "circuit-design-orchestrator"
     assert sd(arch, "architecture_signoff") == 0
     assert sd(cd, "topology_selection") == 0
@@ -280,6 +283,8 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     assert sd(arch, "architecture_signoff") == 0
     assert sd(cd, "device_sizing") == 3
     assert sd(cd, "topology_selection") == 0
+    assert sd(cd, "device_sizing", "--metrics", "{}") == 3
+    assert sd(cd, "device_sizing", "--metrics", '{"kvco": [1.5, 2.5]}') == 3
     assert sd(cd, "device_sizing") == 0
     sim = "circuit-simulation-orchestrator"
     assert sd(sim, "sim_signoff") == 3
