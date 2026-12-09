@@ -40,6 +40,22 @@ flow exploration — **not** for tape-out QoR or trustworthy PEX/EM/reliability 
 Neither is an RF/EM target (no HBTs, no characterized thick-metal passive stack) — keep
 `ihp-sg13g2` for true RF/EM blocks.
 
+## Foundry PDKs via site setup
+
+A foundry (proprietary) PDK is not installed or named by this repo. It is reached through the
+site's own setup (module load / setup script / design kit path) and used with the proprietary
+tools it ships decks and models for. Treat it as **detect-only** from the suite's side:
+
+- `constraints.pdk` carries the site's PDK label; corner names, model sections and rule decks
+  come from the site setup, never from this repo.
+- Models may exist for one simulator only (e.g. ADICE but not Spectre or ngspice). The
+  infrastructure stage records the simulators found; a stage that needs another simulator must
+  convert models/netlists or use the one the PDK supports.
+- Rule decks are run through the site's recipes (Calibre / StarRC / Quantus wrappers below);
+  deck switches and variables that silently skip checks must be set per the site recipe.
+- Farm execution is usually mandatory: set `pipeline_config.compute` (see
+  [`design_state_schema.md`](design_state_schema.md#compute-and-jobs)).
+
 ## Open-source tools
 
 | Tool | Wrapper | Status |
@@ -52,6 +68,27 @@ Neither is an RF/EM target (no HBTs, no characterized thick-metal passive stack)
 | OpenVAF | `wrap-openvaf.sh` | detect-only |
 | openEMS | `wrap-openems.sh` | detect-only |
 
+## Any tool: generic wrapper
+
+`wrap-tool [--farm] [--profile P] -- <cmd> [args...]` (`plugins/infrastructure/tools/wrap-tool.py`,
+put on PATH as `wrap-tool` by `install.sh`; `wrap-tool --check` validates `compute`) runs any
+tool locally or as one blocking LSF / Slurm / SGE job per `pipeline_config.compute`, and parses
+the log with a profile from `tool-profiles.json` (default: the lower-cased command basename,
+else `generic`).
+
+| Profile | Tools | Notes |
+|---------|-------|-------|
+| `adice`, `adice5` | ADICE | measures (`name = value`) + convergence |
+| `spectre`, `spectrerf`, `aps` | Spectre / Spectre RF / APS | completion + reported error/warning counts |
+| `calibre` → `calibre-lvs` / `calibre-pex` by `-lvs` / `-pex` / `-xrc` | Calibre | DRC results (FAIL > 0), `rulechecks_executed` (WARN at 0: deck switches unset), LVS CORRECT required |
+| `starxtract`, `starrc`, `quantus`, `qrc` | StarRC / Quantus | error/warning lines |
+| `ngspice`, `xyce` | open-source SPICE | for farm runs; local MCP uses `wrap-<tool>.sh` |
+| `virtuoso`, `generic` | anything else | `ERROR`/`WARNING` lines |
+
+To add a tool or a site's log format, write a JSON file with the same fields and set
+`WRAP_TOOL_PROFILES=<file>`; it is merged over the built-in profiles. No new script needed.
+Profiles are tested with fake binaries in `tests/test_wrappers.py`.
+
 All wrappers emit a compact JSON summary (status / measures / errors / warnings) rather than raw
 logs, so a future in-loop driver can parse them uniformly — the ngspice smoke test demonstrates that
 contract end-to-end.
@@ -63,6 +100,10 @@ To promote a tool from *detect-only* to *smoke*:
 2. Add a `@pytest.mark.skipif(shutil.which("<tool>") is None, ...)` test in
    `tests/test_tool_smoke.py` that runs it through its `wrap-*.sh` and asserts the parsed JSON.
 3. Update the table above.
+
+The critical-path check of `environment_validation` needs one SPICE simulator out of ngspice,
+Xyce, Spectre, ADICE or HSPICE (plus layout and DRC/LVS tools for layout flows); none of them is
+individually mandatory.
 
 To add a PDK: wire its name into the relevant SKILL `Supported Tools` sections and confirm it is an
 acceptable `constraints.pdk` value, then add a row above.

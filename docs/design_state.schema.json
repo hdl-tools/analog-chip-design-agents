@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/chuanseng-ng/analog-chip-design-agents/blob/main/docs/design_state.schema.json",
+  "$id": "https://github.com/chuanseng-ng/analog-chip-design-agents/blob/main/plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json",
   "title": "design_state.json",
-  "description": "Shared cross-orchestrator state for the analog/mixed-signal + RF pipeline. Machine-readable companion to docs/design_state_schema.md and the authoritative prose schema in plugins/meta/skills/pipeline-orchestration/SKILL.md. Validates both the fix_request and checkpoint variants of design_state.json.",
+  "description": "Shared cross-orchestrator state for the analog/mixed-signal + RF pipeline. Machine-readable companion to docs/design_state_schema.md and the authoritative prose schema in plugins/meta/skills/analog-pipeline-orchestration/SKILL.md. Validates both the fix_request and checkpoint variants of design_state.json. Shipped with the analog-design-meta plugin at plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json; docs/design_state.schema.json is an identical copy (CI checks identity).",
   "type": "object",
   "required": ["format_version"],
   "additionalProperties": true,
@@ -11,16 +11,36 @@
     "design_name": { "type": ["string", "null"] },
     "created_at": { "type": ["string", "null"] },
     "updated_at": { "type": ["string", "null"] },
-    "cross_domain_iteration_count": { "type": ["integer", "null"], "minimum": 0 },
+    "cross_domain_iteration_count": { "type": ["integer", "null"], "minimum": 0, "description": "Counts performance fix_requests only." },
+    "hygiene_iteration_count": { "type": ["integer", "null"], "minimum": 0, "description": "Counts fix_class=hygiene fix_requests (DRC/LVS/antenna/density/connectivity, no spec impact)." },
     "pipeline_session_id": { "type": ["string", "null"] },
     "pipeline_config": {
       "type": "object",
       "additionalProperties": true,
       "properties": {
         "max_cross_domain_iterations": { "type": "integer", "minimum": 0 },
-        "checkpoints": { "type": "array", "items": { "type": "string" } }
+        "max_hygiene_iterations": { "type": "integer", "minimum": 0, "default": 3 },
+        "checkpoints": { "type": "array", "items": { "type": "string" } },
+        "compute": { "$ref": "#/$defs/compute" }
       }
     },
+    "jobs": {
+      "type": "array",
+      "description": "Optional append-only ledger of scheduler jobs, any stage.",
+      "items": { "$ref": "#/$defs/job" }
+    },
+    "sim": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": { "closed_loop": { "$ref": "#/$defs/closedLoopResults" } }
+    },
+    "post_layout": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": { "closed_loop": { "$ref": "#/$defs/closedLoopResults" } }
+    },
+    "pv": { "$ref": "#/$defs/pvBlock" },
+    "physical_verification": { "$ref": "#/$defs/pvBlock" },
     "pending_approval": {
       "oneOf": [
         { "type": "null" },
@@ -59,6 +79,64 @@
                "spec_gap", "resource_limit"]
     },
     "retryStrategy": { "enum": ["none", "regenerate", "refine", "escalate"] },
+    "numOrNull": { "type": ["number", "null"] },
+    "compute": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Written by analog-infrastructure. queues keys are free-form tool classes (spice, rf_spice, pv, pex, default, ...).",
+      "properties": {
+        "scheduler": { "enum": ["lsf", "slurm", "sge", "none"] },
+        "required": { "type": "boolean" },
+        "local_fallback": { "type": "boolean" },
+        "queues": { "type": "object", "additionalProperties": { "type": "string" } },
+        "job_shell": { "type": ["string", "null"] },
+        "job_group": { "type": ["string", "null"] },
+        "job_setup": { "type": ["string", "null"] },
+        "submit": { "type": ["array", "null"], "items": { "type": "string" }, "minItems": 1 },
+        "wrapper": { "type": "string" },
+        "lint": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "tool", "state"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "stage": { "type": ["string", "null"] },
+        "tool": { "type": "string" },
+        "queue": { "type": ["string", "null"] },
+        "submitted": { "type": ["string", "null"] },
+        "state": { "type": "string" },
+        "rc": { "type": ["integer", "null"] },
+        "log": { "type": ["string", "null"] }
+      }
+    },
+    "closedLoopResults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["corner", "n", "pass"],
+        "properties": {
+          "corner": { "type": "string" },
+          "n": { "type": "integer" },
+          "lock_time_s": { "$ref": "#/$defs/numOrNull" },
+          "ripple_v": { "$ref": "#/$defs/numOrNull" },
+          "f_err_ppm": { "$ref": "#/$defs/numOrNull" },
+          "pm_deg": { "$ref": "#/$defs/numOrNull" },
+          "power_w": { "$ref": "#/$defs/numOrNull" },
+          "pass": { "type": "boolean" }
+        }
+      }
+    },
+    "pvBlock": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "density_disposition": { "enum": ["pass", "waived_to_chip_fill", "fail"] }
+      }
+    },
     "suggestedNextStep": {
       "anyOf": [
         { "enum": ["proceed", "retry_stage", "escalate", "abandon"] },
@@ -76,7 +154,46 @@
         "corners": { "type": "object" },
         "yield": { "type": "object" },
         "area_um2": { "type": "number" },
-        "pdk": { "type": "string" }
+        "pdk": { "type": "string" },
+        "closed_loop": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "PLL / any feedback loop. Written by analog-architecture.",
+          "properties": {
+            "f_ref_hz": { "type": "number" },
+            "n_values": { "type": "array", "items": { "type": "integer" }, "minItems": 1 },
+            "lock_time_max_s": { "type": "number" },
+            "lock_window_ppm": { "type": "number" },
+            "ripple_max_v": { "type": "number" },
+            "pm_min_deg": { "type": "number" },
+            "power_max_w": { "type": "number" }
+          }
+        },
+        "parasitic_margin": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Pre-layout guard-band set by architecture; circuit/simulation must pass specs with it.",
+          "properties": {
+            "node_cap_f": { "$ref": "#/$defs/numOrNull" },
+            "speed_derate": { "$ref": "#/$defs/numOrNull" },
+            "gain_derate_pct": { "$ref": "#/$defs/numOrNull" }
+          }
+        },
+        "ground_domains": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["name", "pins", "bulk_net", "isolation"],
+            "properties": {
+              "name": { "type": "string" },
+              "pins": { "type": "array", "items": { "type": "string" } },
+              "bulk_net": { "type": "string" },
+              "isolation": { "enum": ["shared", "substrate_cut", "deep_nwell", "triple_well"] }
+            }
+          }
+        },
+        "manufacturing_grid_um": { "$ref": "#/$defs/numOrNull" }
       }
     },
     "fixRequest": {
@@ -94,7 +211,8 @@
           "enum": ["spec_violation", "convergence", "functional", "yield", "drc_lvs", "connectivity"]
         },
         "retry_strategy": { "$ref": "#/$defs/retryStrategy" },
-        "status": { "enum": ["open", "claimed", "fixed", "abandoned"] },
+        "status": { "enum": ["open", "claimed", "fixed", "verified", "abandoned"] },
+        "fix_class": { "enum": ["hygiene", "performance"], "default": "performance" },
         "suspected_circuit": {
           "type": "object",
           "required": ["block", "device", "netlist", "schematic_ref"],

@@ -42,7 +42,7 @@ npx analog-chip-design-agents     # auto-detect your AI agents + install (add --
 bash install.sh                   # clone-and-run alternative (macOS / Linux / Git Bash)
 ```
 
-Selective install, Windows/PowerShell, other assistants (Copilot / Gemini / OpenCode / Codex),
+Selective install, Windows/PowerShell, other assistants (Copilot / Gemini / OpenCode / Codex / ChipAgents),
 and QoR-trend tracking are all covered in **[docs/installation.md](docs/installation.md)**.
 
 ---
@@ -72,7 +72,7 @@ Each domain orchestrator reads from and writes to a two-tier persistent memory s
 - **`memory/<domain>/experiences.jsonl`** — run records upserted per stage as each run
   progresses to sign-off or escalation.
 
-Distil accumulated records back into `knowledge.md` with the `memory-keeper` skill, and track
+Distil accumulated records back into `knowledge.md` with the `analog-memory-keeper` skill, and track
 QoR metrics across runs with `tools/qor_trends.py`. See
 **[docs/memory_system.md](docs/memory_system.md)** for the overview and
 **[memory/README.md](memory/README.md)** for the full record schema and per-domain fields.

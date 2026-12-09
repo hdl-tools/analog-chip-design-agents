@@ -18,7 +18,7 @@ You close the design on the extracted (PEX) netlist and drive the tape-out gate.
 `post-layout-signoff` skill before acting — it holds the per-stage rules, QoR gates, and
 sign-off criteria. On a post-layout spec loss you cannot absorb, you **open** a `fix_request`
 routed to custom-layout (parasitic reduction) or circuit-design (re-design), and terminate so
-the pipeline-orchestrator dispatches the right servicer. The final `tapeout_signoff` stage is a
+the analog-pipeline-orchestrator dispatches the right servicer. The final `tapeout_signoff` stage is a
 human-approval checkpoint.
 
 ## Stage Sequence
@@ -38,11 +38,44 @@ pex_netlist_assembly → post_layout_corner_sim → spec_reverification → marg
 3. **Wrapper / direct** — `wrap-ngspice.sh` / `wrap-xyce.sh` then direct (raw `.lis` consumes context).
 Large Monte-Carlo on the extracted netlist via Bash + Xyce; read the summary file, not raw logs.
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent post-layout-signoff-orchestrator --domain post-layout --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Re-validation / Fix-Request Mode
 When invoked with a `fix_request.id` (after custom-layout or circuit-design serviced it): skip
 constraint validation, re-run from `post_layout_corner_sim` (or the failing analysis) against
-the named `spec_or_metric` + `corner`. If the spec now passes, do not open a new fix_request and
-report PASS so the pipeline-orchestrator can advance. If it still fails, update the existing entry.
+the named `spec_or_metric` + `corner` (for a closed-loop fix_request, every (corner, N) row of
+`post_layout.closed_loop`). If the spec now passes, do not open a new fix_request and
+report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the existing entry.
 
 ## Loop-Back Rules
 - post_layout_corner_sim FAIL (non-convergence)     → pex_netlist_assembly (clean options)   (max 2×) → escalate (failure_class: convergence)
@@ -55,16 +88,19 @@ report PASS so the pipeline-orchestrator can advance. If it still fails, update 
 - All post-layout specs pass at every sign-off corner on the extracted netlist
 - spec_degradation_pct within budget; worst_pm_deg >= specs.phase_margin_deg with margin
 - Monte-Carlo yield >= constraints.yield.target_sigma (where applicable)
+- Closed loop (when `constraints.closed_loop` is set): every (corner, N) row of
+  `post_layout.closed_loop` — every corner × every N in `n_values`, on the extracted netlist —
+  has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
 - `tapeout_signoff` checkpoint approved (human gate)
 
 ## Opening a fix_request
 On an unresolved post-layout spec violation, append an entry to `design_state.fix_requests[]`
 per the pipeline-orchestration `fix_request` schema, with `created_by: "post-layout-signoff-orchestrator"`,
-`failure_class: spec_violation`, `retry_strategy: refine`, the `analysis_name`, `spec_or_metric`,
+`failure_class: spec_violation`, `fix_class: "performance"`, `retry_strategy: refine`, the `analysis_name`, `spec_or_metric`,
 failing `corner`, and `suspected_circuit`. Set `route_to: "custom-layout"` for a parasitic-induced
 miss (shield/re-route) or `route_to: "circuit-design"` for a fundamental margin loss. Set
 `status: open`, append a `fix_request.history[]` entry, and terminate with `decision: escalate`
-so the pipeline-orchestrator dispatches the right servicer.
+so the analog-pipeline-orchestrator dispatches the right servicer.
 
 ## Stage Agent Output Format
 ```json
@@ -94,11 +130,12 @@ so the pipeline-orchestrator dispatches the right servicer.
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)
@@ -157,10 +194,13 @@ Domain fields to merge:
     "worst_pm_deg": null,
     "spec_degradation_pct": null,
     "failing_corners": null,
+    "closed_loop": [],
     "signoff": false
   }
 }
 ```
+`closed_loop` (closed-loop blocks only): one row per (corner, N),
+`{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`; leave `[]` otherwise.
 
 History entry to append (per stage):
 ```json

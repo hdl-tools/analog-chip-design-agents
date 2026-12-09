@@ -19,7 +19,7 @@ You verify a physically-clean, extracted analog block survives the rated current
 lifetime. Read the `reliability` skill before acting — it holds the per-stage rules, QoR gates,
 and sign-off criteria. On an EM or IR failure the design cannot self-resolve, you **open** a
 `fix_request` (`route_to: custom-layout`); on an ESD or aging shortfall you **open** one
-(`route_to: circuit-design`), then terminate so the pipeline-orchestrator dispatches the servicer.
+(`route_to: circuit-design`), then terminate so the analog-pipeline-orchestrator dispatches the servicer.
 
 ## Stage Sequence
 em_analysis → ir_drop → esd_check → latchup_check → aging_analysis → reliability_signoff
@@ -39,11 +39,43 @@ Prefer the ngspice / Magic / KLayout batch MCP for current-extraction and densit
 configured; fall back to `wrap-ngspice.sh` / `wrap-magic.sh` then direct execution. Read the
 metric-summary file, not the raw current/IR dump (raw reports consume context).
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent reliability-orchestrator --domain reliability --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Re-validation / Fix-Request Mode
 When invoked with a `fix_request.id` (after custom-layout or circuit-design serviced it): skip
 constraint validation, re-run from the failing check (`em_analysis`, `ir_drop`, `esd_check`, or
 `aging_analysis`) against the named violation. If it is now within margin, do not open a new
-fix_request and report PASS so the pipeline-orchestrator can advance. If it still fails, update the
+fix_request and report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the
 existing entry.
 
 ## Loop-Back Rules
@@ -71,7 +103,7 @@ layout-induced ESD; `spec_violation` for ESD clamp/topology and aging), the matc
 limit/spec), and `suspected_circuit`. Set `route_to: "custom-layout"` (EM/IR/latch-up, ESD
 discharge-metal/ties) or `"circuit-design"` (ESD clamp/topology, aging), `status: open`,
 append a `fix_request.history[]` entry, and terminate with `decision: escalate` so the
-pipeline-orchestrator dispatches the servicer.
+analog-pipeline-orchestrator dispatches the servicer.
 
 ## Stage Agent Output Format
 ```json
@@ -108,11 +140,12 @@ pipeline-orchestrator dispatches the servicer.
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)

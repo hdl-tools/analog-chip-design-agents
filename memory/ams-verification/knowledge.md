@@ -1,7 +1,7 @@
 # AMS Verification — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:memory-keeper --domain ams-verification`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:analog-memory-keeper --domain ams-verification`).
 
 ## Known Failure Patterns & Fixes
 
@@ -30,4 +30,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper` from `experiences.jsonl`: `functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`.)_
+_(Populated by `analog-memory-keeper` from `experiences.jsonl`: `functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`.)_

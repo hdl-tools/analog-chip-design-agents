@@ -28,7 +28,7 @@ settings (max 2×). When a stage-local cap is exhausted and the block still miss
   `route_to: em-modeling`, opening an automated EM re-solve.
 
 You **read** the EM passive model from `design_state.em` as a data dependency. After a serviced
-fix_request, the pipeline-orchestrator re-dispatches you (re-validation) to re-run the flow against
+fix_request, the analog-pipeline-orchestrator re-dispatches you (re-validation) to re-run the flow against
 the reworked circuit / re-solved passive. You escalate to the user only for a genuine spec_gap
 (ambiguous/missing spec) or when the cross-domain iteration cap is hit.
 
@@ -52,11 +52,43 @@ Prefer the Xyce batch MCP for harmonic-balance / S-param sweeps if configured; f
 measurement-summary / Touchstone-summary file, **never** the raw waveforms or full S-parameter
 dump (raw output consumes context).
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent rf-design-orchestrator --domain rf --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Re-validation / Fix-Servicing Mode
 When invoked with a `fix_request.id` (after circuit-design reworked the block, or em-modeling
 re-solved the passive): skip constraint validation, re-run from `rf_spec` against the refined
 circuit / re-solved passive. If the specs now pass, do not open a new fix_request and report PASS so
-the pipeline-orchestrator can advance; if it still fails, update the existing entry (or escalate
+the analog-pipeline-orchestrator can advance; if it still fails, update the existing entry (or escalate
 when the cap is hit).
 
 ## Loop-Back Rules
@@ -83,7 +115,7 @@ When a stage-local cap is exhausted and the block still misses spec, append an e
 `suspected_circuit`. Set `route_to: "em-modeling"` when the limiter is an on-chip passive (low Q /
 under-spec SRF traced from `design_state.em`) or `route_to: "circuit-design"` for a device-level
 spec miss, `status: open`, append a `fix_request.history[]` entry, and terminate with
-`decision: escalate` so the pipeline-orchestrator dispatches the servicer (and re-validates via this
+`decision: escalate` so the analog-pipeline-orchestrator dispatches the servicer (and re-validates via this
 orchestrator).
 
 ## Escalation
@@ -129,11 +161,12 @@ user can decide (relax the spec, raise the cap, or accept current QoR).
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)

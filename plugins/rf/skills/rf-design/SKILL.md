@@ -31,9 +31,9 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/rf/knowledge.md` — known matching/stability fixes, HB convergence recipes, phase-noise
+1. `<MEM>/rf/knowledge.md` — known matching/stability fixes, HB convergence recipes, phase-noise
    and load-pull patterns, and PDK/tool quirks. Incorporate its guidance into every stage.
-2. `memory/rf/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/rf/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -45,7 +45,7 @@ its loop-backs are stage-local first (spec/stability fail → `topology_matching
 **opens** a cross-domain `fix_request`. It **reads** the EM-modeling passive model (Touchstone +
 fitted lumped model) from `design_state.em` as a data dependency; a limiter traced to a passive
 opens a `fix_request` with `route_to: em-modeling` (an automated EM re-solve), while a device-level
-spec miss opens one with `route_to: circuit-design`. The pipeline-orchestrator re-validates the fix
+spec miss opens one with `route_to: circuit-design`. The analog-pipeline-orchestrator re-validates the fix
 via this orchestrator.
 
 ---
@@ -254,7 +254,7 @@ via this orchestrator.
 ### Failure Handling
 - Spec/stability fail after the stage-local retry cap → open a cross-domain `fix_request`
   (`route_to: circuit-design` for a device-level miss, or `route_to: em-modeling` when the limiter
-  is an on-chip passive); terminate with `decision: escalate` so the pipeline-orchestrator dispatches
+  is an on-chip passive); terminate with `decision: escalate` so the analog-pipeline-orchestrator dispatches
   the servicer and re-validates via this orchestrator.
 - Escalate to the user only for a genuine `spec_gap` (ambiguous/missing spec) or when the
   cross-domain iteration cap is hit.
@@ -267,7 +267,7 @@ via this orchestrator.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`rf_spec`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — bias / headroom
@@ -284,7 +284,7 @@ em re-solve reference was passed in the prompt).
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/rf/run_state.md` as the **first action**:
+Write `<MEM>/rf/run_state.md` as the **first action**:
 ```markdown
 run_id:      rf_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -296,7 +296,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/rf/experiences.jsonl` keyed by
+After each stage completes, upsert one JSON record in `<MEM>/rf/experiences.jsonl` keyed by
 `run_id`. `key_metrics` fields: `nf_db`, `gain_db`, `iip3_dbm`, `phase_noise_dbc_hz`. Set
 `signoff_achieved: false` until rf_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.

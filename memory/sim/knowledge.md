@@ -1,7 +1,7 @@
 # Circuit Simulation — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` (`/analog-design-infrastructure:memory-keeper --domain sim`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` (`/analog-design-infrastructure:analog-memory-keeper --domain sim`).
 
 ## Known Failure Patterns & Fixes
 
@@ -26,4 +26,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper`: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`.)_
+_(Populated by `analog-memory-keeper`: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`.)_

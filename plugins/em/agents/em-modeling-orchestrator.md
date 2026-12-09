@@ -48,8 +48,40 @@ Large 3D solves run via Bash and read the output files. Read the solver **summar
 residual / passivity report), **never** the raw field dump or the full Touchstone matrix (raw
 output consumes context).
 
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent em-modeling-orchestrator --domain em --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Re-solve / Fix-Servicing Mode
-When dispatched by the pipeline-orchestrator with a `fix_request.id` (an rf-design-raised entry with
+When dispatched by the analog-pipeline-orchestrator with a `fix_request.id` (an rf-design-raised entry with
 `route_to: em-modeling` — the passive is the RF limiter), act as the **servicer**:
 1. Read the target `fix_requests[]` entry; set `status: claimed` and append a `fix_request.history[]`
    transition (`open→claimed`).
@@ -58,7 +90,7 @@ When dispatched by the pipeline-orchestrator with a `fix_request.id` (an rf-desi
 3. On a clean re-solve, republish the `em` block (Touchstone + fitted lumped model), set the entry
    `status: fixed` with a `circuit_response` (`diff_summary` describing the re-solve, `files_changed`
    = the republished Touchstone / fitted-model artifacts), append the `claimed→fixed` history
-   transition, and report PASS so the pipeline-orchestrator re-validates RF.
+   transition, and report PASS so the analog-pipeline-orchestrator re-validates RF.
 4. If passivity/fit still fail after the retry cap, leave the entry `claimed`, escalate to the user.
 
 (A direct user-invoked re-solve with no `fix_request.id` runs the flow normally and just republishes
@@ -122,11 +154,12 @@ frequency/metric and a recommendation (re-mesh, change geometry, or relax the ba
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)

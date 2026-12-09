@@ -29,9 +29,10 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/architecture/knowledge.md` — known budgeting recipes, cascade pitfalls,
+1. `<MEM>/analog-architecture/knowledge.md` — known budgeting recipes, cascade pitfalls,
    process/topology trade-offs. Incorporate its guidance into every allocation decision.
-2. `memory/architecture/run_state.md` — current run identity (`run_id`, `design_name`,
+   (A `memory/architecture/` directory is the digital suite's domain — never read it.)
+2. `<MEM>/analog-architecture/run_state.md` — current run identity (`run_id`, `design_name`,
    `pdk`, `last_stage`) for resume-after-interruption.
 
 ## Purpose
@@ -67,11 +68,14 @@ and does not require a `pdk`.
 3. Translate system requirements into budgetable quantities: input-referred noise (nV/√Hz or integrated µVrms over BW), IIP3/THD targets, and per-stage gain. For RF chains use `constraints.rf_specs` (`nf_db`, `iip3_dbm`, `gain_db`).
 4. Establish the reference impedance and signal convention (single-ended vs differential, 50 Ω vs high-Z) so noise and linearity math is consistent across blocks.
 5. Flag any spec that is null but required for budgeting as a `spec_gap` escalation candidate — do not invent a missing top-level target.
+6. PLL / any feedback loop: capture `constraints.closed_loop` = `{f_ref_hz, n_values, lock_time_max_s, lock_window_ppm, ripple_max_v, pm_min_deg, power_max_w}` from the spec (`pm_min_deg` default 50 when the spec is silent, noted). `n_values` lists **every** divide ratio the block must support. Do not invent a different key.
+7. Ground / supply domains: from the pin list, record one `constraints.ground_domains` entry per ground domain `{name, pins, bulk_net, isolation}`. Separate grounds (e.g. an analog and a digital ground) on one common substrate need an isolation other than `shared` (`substrate_cut`, `deep_nwell` or `triple_well`, whichever the process offers) unless the spec says they are tied; otherwise LVS stamps the whole substrate with one ground and fails.
 
 ### QoR Metrics to Evaluate
 - All required top-level budget targets present and non-null (or `spec_gap` raised)
 - Chain type classified; dominant budget identified
 - Signal convention and reference impedance recorded
+- Closed-loop chains: `constraints.closed_loop` complete; multi-ground blocks: `constraints.ground_domains` set
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -94,8 +98,21 @@ and does not require a `pdk`.
 3. Allocate the power budget per block as a fraction of `constraints.specs.power_mw`, weighting blocks by their noise/linearity demand (low-noise input stages and output drivers get more); keep ≥ 10% reserve.
 4. Estimate per-block area as a fraction of `constraints.area_um2` from device-count / passive-area heuristics; keep ≥ 15% reserve for routing and matching dummies.
 5. Verify the budget closes: summed allocations meet the top spec with margin. If noise + linearity + power cannot simultaneously close, mark the chain infeasible and trigger the spec_capture renegotiation loop.
+6. Closed-loop chains (PLL: PFD + charge pump + loop filter + VCO + divider) are budgeted with a **loop model**, not a cascade. For a type-2 charge-pump PLL with a series-RC plus shunt-C filter:
+   `L(s) = (Icp / 2π) · Z(s) · Kvco(s) / s · 1/N · e^(−s·Td)`,
+   `Z(s) = (1 + s·R·C1) / (s·(C1+C2)·(1 + s·R·C1·C2/(C1+C2)))`,
+   `Kvco(s) = Kvco / (1 + s/ωm)` (Kvco in rad/s/V) where `ωm` is the VCO's voltage-to-current / bias-mirror pole, and `Td` the PFD/divider delay (≈ half a reference period for a sampled loop). Include **every** pole — omitting the bias-mirror pole overstates PM.
+   - Kvco is a range: take `[min, max]` across the tuning range and corners, not one point. For a non-linear VCO curve, evaluate Kvco at each lock point `f = N·f_ref` (each N × corner), since the slope can vary 2× across N; budget PM/ripple at those lock-point slopes.
+   - Never widen a contract range to match a measured circuit value without an approved `pending_approval`; out-of-contract measurements mean the circuit or the budget is re-done. Any contract or loop-filter/Icp change is a re-budget: re-run every N × corner check and record `architecture_signoff` again (`stage-done` refuses `topology_selection` until you do). Icp, R, C1, C2 come from the spec and Kvco range: choose the unity-gain bandwidth `ωc ≤ 2π·f_ref/10`, place the zero `1/(R·C1)` ≈ `ωc/4` and the pole `≈ 4·ωc`, then solve Icp for `|L(jωc)| = 1`.
+   - Evaluate PM, lock time (to `lock_window_ppm`) and ripple (`≈ Icp·Δt_on·mismatch / C2` per reference cycle) for **every** N in `closed_loop.n_values` × Kvco min/max; the budget closes only when the worst point meets `pm_min_deg`, `lock_time_max_s`, `ripple_max_v`.
+   - Check the VCO range covers `N_max · f_ref` at the slow corner and `N_min · f_ref` at the fast corner, with the `parasitic_margin.speed_derate` applied.
+   - Budget **acquisition**, not only the linear loop: the worst-case lock time from `en_i` rise includes the large-signal slew of vtune across its whole range, `t_slew ≈ C_total·ΔV_tune / Icp` (ΔV_tune from start voltage to the lock voltage at the slow/fast extreme), plus about 4/(ζ·ωc) settling. A budget whose linear PM passes but whose slew time exceeds `lock_time_max_s` does not close.
+   - Write every assumed block parameter the budget depends on as a contract range in `architecture.loop_budget.contract`, e.g. `{"kvco_hz_per_v": [min, max], "icp_a": [min, max], "v_tune_lock_v": [min, max]}`. Circuit-design must loop back here when a measured value leaves its range.
+   - An analytic budget is not a PM sign-off: list the figures it predicts (PM, lock time, ripple) in `architecture.loop_budget.requires_simulation`, so circuit-simulation reports them from simulation.
+   - A conclusion drawn from an idealised model (e.g. "a fixed Icp cannot reach the PM target") is medium confidence: record the model and its assumptions in `architecture.loop_budget` and let circuit-design confirm at transistor level before changing the architecture.
 
 ### QoR Metrics to Evaluate
+- Closed-loop chains: worst-case PM / lock time / ripple over every N × Kvco extreme meet `constraints.closed_loop`
 - Cascaded input-referred noise ≤ target (`specs.input_noise_nv_rthz` × √BW, or `rf_specs.nf_db`) with ≥ 1 dB margin
 - Cascaded IIP3 ≥ `specs.iip3_dbm` (or `rf_specs.iip3_dbm`); cascaded THD ≤ `specs.thd_db`
 - Σ per-block power ≤ `specs.power_mw` with ≥ 10% reserve
@@ -108,10 +125,13 @@ and does not require a `pdk`.
 | Cascaded IIP3 below target | Reduce back-stage gain or add back-stage linearity (degeneration); back-load gain less |
 | Power budget overruns | Trade gain for current on noise-non-critical stages; share bias |
 | Budget cannot close (noise vs power conflict) | Renegotiate top spec (spec_capture loop) or change chain architecture |
+| PLL PM fails only at one N / Kvco extreme | Re-place zero/pole for the worst point or narrow ωc; do not drop that N |
+| Loop PM looks fine on paper, fails in circuit | A pole was omitted (bias-mirror, divider delay, C2); add it to L(s) |
 
 ### Output Required
 - Cascaded budget worksheet (noise, IIP3, power, area per stage)
 - Budget-closure summary with per-spec margin
+- Closed-loop chains: loop budget (`architecture.loop_budget`) with the poles modelled and the per-N worst case
 
 ---
 
@@ -122,11 +142,13 @@ and does not require a `pdk`.
 2. For each block, name a candidate circuit-topology class feasible at `constraints.supply.vdd_v` — headroom check: stacked Vdsat + Vgs ≤ vdd with ≥ 10% margin — so circuit-design inherits a viable starting point.
 3. Choose partition boundaries that minimise inter-block matching/interface sensitivity (do not split a matched differential path across blocks).
 4. Produce the **per-block specification table** — the contract handed to circuit-design — keyed to `constraints.specs` / `rf_specs` field names so downstream QoR gates compare like-for-like.
+5. Layout guard-band: write `constraints.parasitic_margin` so pre-layout sizing does not sign off on schematic-only speed. When the user gave none, use the default `{node_cap_f: 5e-15, speed_derate: 1.5, gain_derate_pct: 10}` (5 fF on every high-speed / high-impedance node, or required speed × 1.5, plus 10 % gain headroom) and note it; tighten or relax from `knowledge.md` or a previous extraction of the same block. Minimum-size ring oscillators, dividers and high-Z nodes can lose a quarter to a half of their schematic speed once extracted.
 
 ### QoR Metrics to Evaluate
 - Every block has a non-null allocated spec set
 - Every block has a supply-feasible candidate topology class
 - Partition boundaries do not bisect matched paths
+- `constraints.parasitic_margin` set (user value or default guard-band)
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -178,11 +200,14 @@ and does not require a `pdk`.
 | Area budget | Σ block area ≤ `area_um2` |
 | Per-block specs | every block has a feasible, allocated spec set |
 | Feasibility | no block flagged infeasible by behavioral_feasibility |
+| Closed loop | (closed-loop chains) loop budget meets `constraints.closed_loop` for every N × Kvco extreme |
+| Contract keys | `constraints.parasitic_margin` set; `constraints.ground_domains` set for multi-ground blocks |
 
 ### Domain Rules
 1. Review the per-block spec table against the cascaded budget and the behavioral feasibility results.
 2. Confirm every budget (noise, linearity, power, area) closes with margin and no block is infeasible.
 3. Hand the per-block specification table to circuit-design as its `constraints.specs` source per block; downstream circuit-design reads `architecture.blocks[].specs`.
+4. Merge `constraints.closed_loop`, `constraints.parasitic_margin` and `constraints.ground_domains` into `design_state.json` (fill nulls only; never overwrite a user value). Circuit-design, simulation, layout, PV and post-layout gate on them.
 
 ### Failure Escalation
 - Budget cannot close → spec_capture (renegotiate top spec) → escalate
@@ -198,7 +223,7 @@ and does not require a `pdk`.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`spec_capture`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — for per-block headroom feasibility
@@ -208,6 +233,9 @@ See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills
 - `constraints.pdk` — architecture is technology-light; absence is not a failure
 - `constraints.area_um2` — area budgeting is skipped (with a note) when absent
 
+**Required for closed-loop chains (PLL / feedback loop):** f_ref, the N set, lock time, ripple
+and power from the spec → `constraints.closed_loop`; missing → `spec_gap`.
+
 Architecture does not run in fix-request-servicing mode — it is upstream of the circuit
 repair loop and neither opens nor services `fix_request`s in this phase.
 
@@ -216,7 +244,7 @@ repair loop and neither opens nor services `fix_request`s in this phase.
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/architecture/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/analog-architecture/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      architecture_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -228,7 +256,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/architecture/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/analog-architecture/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`. Set `signoff_achieved: false`
 until architecture_signoff passes; then `true`. Create the file and parent directories if

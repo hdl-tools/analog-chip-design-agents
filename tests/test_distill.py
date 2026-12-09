@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 DISTILL = Path(__file__).resolve().parents[1] / \
-    "plugins/infrastructure/skills/memory-keeper/distill.py"
+    "plugins/infrastructure/skills/analog-memory-keeper/distill.py"
 
 
 def test_every_valid_domain_has_metric_fields(distill):
@@ -16,7 +16,8 @@ def test_every_valid_domain_has_metric_fields(distill):
     assert len(distill.VALID_DOMAINS) == 16
     for dom in distill.VALID_DOMAINS:
         assert dom in distill.METRIC_FIELDS, f"{dom} missing from METRIC_FIELDS"
-    assert "infrastructure" in distill.VALID_DOMAINS
+    assert "analog-infrastructure" in distill.VALID_DOMAINS
+    assert "analog-architecture" in distill.VALID_DOMAINS
     assert "meta" in distill.VALID_DOMAINS
 
 

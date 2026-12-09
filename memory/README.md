@@ -9,7 +9,7 @@ upsert an experience record after each stage completes — no external infrastru
 ## Where Memory Lives (Resolution)
 
 The active memory root is resolved by
-[`plugins/infrastructure/skills/memory-keeper/memory_root.py`](../plugins/infrastructure/skills/memory-keeper/memory_root.py)
+[`plugins/infrastructure/skills/analog-memory-keeper/memory_root.py`](../plugins/infrastructure/skills/analog-memory-keeper/memory_root.py)
 — the single source of truth that orchestrators, `distill.py`, and `tools/qor_trends.py` all use —
 in this priority order:
 
@@ -17,7 +17,9 @@ in this priority order:
 2. the `$CHIP_DESIGN_MEMORY_ROOT` environment variable
 3. the central default `${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`
    (Windows: `%LOCALAPPDATA%\chip-design-agents\analog\memory`)
-4. this in-repo `memory/` tree as a seed fallback (only if the central root is unwritable)
+
+This in-repo tree is never used as a live root (an unwritable root is an error, not a fallback),
+and agents never read a workspace `memory/` directory, which may belong to another suite.
 
 On first resolution the central root is created and each `<domain>/knowledge.md` here is copied
 in **if absent** (accumulated data is never overwritten; runtime `experiences.jsonl`/`run_state.md`
@@ -26,9 +28,9 @@ are never seeded). The analog and digital flavors use separate subdirs (`.../ana
 
 ```bash
 # Where does my data actually live?
-python3 plugins/infrastructure/skills/memory-keeper/memory_root.py
+python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py
 # Seed the central root + migrate any repo-local runtime data, then report:
-python3 plugins/infrastructure/skills/memory-keeper/memory_root.py --init
+python3 plugins/infrastructure/skills/analog-memory-keeper/memory_root.py --init
 ```
 
 **Per-project scoping (opt-out of the central store):** `export CHIP_DESIGN_MEMORY_ROOT="$PWD/memory"`
@@ -43,8 +45,8 @@ as stages complete. Machine-parseable; grows over time; never edited manually.
 
 ### Tier 2 — `knowledge.md`
 Human- and agent-readable distilled summary: known failure patterns, successful tool flags,
-PDK/device quirks. Seeded here and periodically updated by the `memory-keeper` skill
-(`/analog-design-infrastructure:memory-keeper --domain <domain>`) as records accumulate.
+PDK/device quirks. Seeded here and periodically updated by the `analog-memory-keeper` skill
+(`/analog-design-infrastructure:analog-memory-keeper --domain <domain>`) as records accumulate.
 
 ## Experience Record Schema
 
@@ -94,7 +96,7 @@ lands; the folder is created by the orchestrator on first run.
 
 ### Infrastructure memory (opt-in, environment-keyed)
 
-The `infrastructure` domain is **opt-in**: the infrastructure-orchestrator writes an
+The `infrastructure` domain is **opt-in**: the analog-infrastructure-orchestrator writes an
 `experiences.jsonl` record only when `design_state.pipeline_config.track_infrastructure` is
 `true` (or it is invoked with `--track-memory`). Default off — infrastructure state is
 environment-specific. When enabled, each record carries an `environment` fingerprint
@@ -107,7 +109,7 @@ environment-keyed.
 orchestrator reads it at session start (after `knowledge.md`) and performs an atomic
 read-modify-write at session end. Its authoritative schema (constraints, `fix_requests[]`,
 `history[]`, `pipeline_config`, checkpoints, `format_version "1.0"`) is defined in
-[`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../plugins/meta/skills/pipeline-orchestration/SKILL.md)
+[`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../plugins/meta/skills/analog-pipeline-orchestration/SKILL.md)
 and summarised in [`docs/design_state_schema.md`](../docs/design_state_schema.md).
 
 Atomic write protocol: read `design_state.json` (or `{}`) → modify → write a unique temp

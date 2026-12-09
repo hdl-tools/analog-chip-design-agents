@@ -29,10 +29,10 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/ams-integration/knowledge.md` — known connect-rule pitfalls, supply-domain crossing
+1. `<MEM>/ams-integration/knowledge.md` — known connect-rule pitfalls, supply-domain crossing
    recipes, ESD/IO-ring checklists, UPF/power-intent consistency tactics, top-LVS net-matching
    fixes. Incorporate its guidance.
-2. `memory/ams-integration/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/ams-integration/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -40,7 +40,7 @@ Assemble the mixed-signal top from signed-off analog/RF/digital IP: qualify each
 top netlist, define boundary/connect rules, run chip-level AMS simulation, and verify power intent
 through integration sign-off. Six stages with explicit QoR gates. This is the **top-level
 integration domain** — it consumes every upstream block's signed-off artifact and, on a fault it
-cannot absorb, opens a `fix_request` the pipeline-orchestrator routes to the offending domain
+cannot absorb, opens a `fix_request` the analog-pipeline-orchestrator routes to the offending domain
 (custom-layout for a top-LVS/connectivity fault, circuit-design for a functional/spec miss,
 behavioral-modeling for a connect-module/RNM fault).
 
@@ -245,7 +245,7 @@ behavioral-modeling for a connect-module/RNM fault).
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`ip_qualification`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — for supply-relative connect-rule thresholds and power-intent checks
@@ -265,7 +265,7 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/ams-integration/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/ams-integration/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      ams-integration_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -277,7 +277,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/ams-integration/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/ams-integration/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `top_lvs_errors`, `ams_sim_pass`, `connect_rule_errors`. Set `signoff_achieved: false` until
 integration_signoff passes; then `true`. Create the file and parent directories if they do not exist.

@@ -29,9 +29,9 @@ delegation and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/circuit/knowledge.md` — known topology pitfalls, successful sizing recipes,
+1. `<MEM>/circuit/knowledge.md` — known topology pitfalls, successful sizing recipes,
    PDK device quirks. Incorporate its guidance into every stage decision.
-2. `memory/circuit/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
+2. `<MEM>/circuit/run_state.md` — current run identity (`run_id`, `design_name`, `pdk`,
    `last_stage`) for resume-after-interruption.
 
 ## Purpose
@@ -57,6 +57,9 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 - **Synopsys Custom Compiler** (`custom_compiler`) — schematic and design entry
 - **Siemens Tanner S-Edit** (`s-edit`) — schematic capture
 - **MunEDA WiCkeD** / **Siemens Solido** — automated sizing, optimization, and yield
+- **Spectre / HSPICE / ADICE** — when one of these is the target simulator, write netlists
+  and testbenches in its native syntax; for ADICE load the `adice-reference` skill (when
+  installed) for netlist, corner and measurement syntax rather than discovering it by trial
 
 ---
 
@@ -96,12 +99,24 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 4. Match critical pairs (input differential pair, current mirrors) — equal L, integer-ratio W, same orientation; flag for common-centroid layout.
 5. Set channel length above PDK minimum for gain-critical devices (intrinsic gain, matching); minimum L only for speed-critical/switch devices.
 6. Iterate sizing against ngspice DC operating-point until the gm/Id and bias targets are met.
+7. Apply `design_state.constraints.parasitic_margin` before sign-off: add `node_cap_f` to
+   every high-speed / high-impedance node (ring/VCO stages, outputs, loop-filter and bias
+   nodes) in the pre-layout testbench, or meet speed specs at `speed_derate` × the required
+   speed, and gain specs with `gain_derate_pct` margin. Minimum-cap sizing that passes only
+   without the margin is a fail. If the key is absent, record a WARN.
+8. Phase margin of any feedback loop must come from a loop model with **every** pole,
+   including bias-mirror / V2I poles inside a VCO and the loop-filter poles — not a
+   first-order block model.
+9. Snap every W, L, R and C dimension (incl. derived resistor lengths) to
+   `design_state.constraints.manufacturing_grid_um` (or the PDK grid) before netlist export;
+   off-grid values fail strict LVS/DRC.
 
 ### QoR Metrics to Evaluate
 - DC gain vs `specs.dc_gain_db`; GBW vs `specs.gbw_hz`
 - All devices in saturation (Vds − Vdsat ≥ 50 mV) at the nominal corner
 - Input-referred offset / matching consistent with `specs.offset_mv_max`
 - Power vs `specs.power_mw`
+- Specs met with `parasitic_margin` applied; all dimensions on the manufacturing grid
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -150,14 +165,21 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 3. Add explicit pin labels, supply/ground, and a documented testbench symbol for reuse.
 4. Export a clean SPICE netlist targeting the chosen simulator; include the PDK model/corner include lines.
 5. Keep hierarchy clean — one subcircuit per reusable block.
+6. Export the LVS source netlist (CDL) yourself — circuit owns it, layout/PV consume it
+   unchanged. Make it deck-aware: device names and R/C card syntax the PV rule deck reads,
+   taken from a device-mapping file (simulation model → deck device name + card format) kept
+   next to the netlist. R/C values come from the sized schematic, never from the deck's or
+   the layout's extraction. Record the path in `circuit.lvs_netlist`.
 
 ### QoR Metrics to Evaluate
 - Netlist exports without unresolved symbols/models
 - All device parameters resolve (no defaulted/zero sizes)
+- LVS netlist reads in the PV deck without rewriting (every device maps)
 
 ### Output Required
 - Schematic source (`.sch` / generator script)
 - Exported SPICE netlist with PDK includes
+- Deck-aware LVS/CDL netlist + device-mapping file
 
 ---
 
@@ -165,10 +187,11 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 
 ### Domain Rules
 1. Run electrical-rule checks: floating gates/nets, shorted supplies, undriven inputs, missing bulk/well ties.
-2. Verify every MOS bulk is tied correctly (or to a documented well/bias net).
+2. Verify every MOS bulk is tied correctly (or to a documented well/bias net); with `constraints.ground_domains` set, each device's bulk ties to its domain's `bulk_net`.
 3. Check for unintended DC paths VDD→VSS and missing series elements.
 4. Confirm device terminals are connected (no dangling drain/source).
 5. Resolve all ERC errors before review; document any intentional waivers.
+6. In a netlist-only flow (no schematic-tool ERC, e.g. a hand-written netlist for a non-ngspice simulator), run a netlist-level ERC script covering rules 1–4 and keep it as the ERC report.
 
 ### QoR Metrics to Evaluate
 - ERC errors = 0 (unwaived)
@@ -188,13 +211,21 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 ## Stage: design_review
 
 ### Sign-off Pass Criteria (all must pass at the nominal corner; corners are closed in circuit-simulation)
+Op-amp rows apply only when their spec is non-null. Non-op-amp blocks (PLL, VCO,
+reference, regulator, ...) sign off against every non-null spec in the block's spec table;
+the op-amp fields of the `circuit` state block may stay null.
+
 | Check | Criterion |
 |-------|-----------|
+| Block spec table | every non-null `design_state.constraints.specs` entry met |
 | DC gain | ≥ `design_state.constraints.specs.dc_gain_db` |
-| Phase margin | ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60) |
+| Phase margin | ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60); loop model includes every pole |
 | GBW | ≥ `design_state.constraints.specs.gbw_hz` |
 | Power | ≤ `design_state.constraints.specs.power_mw` |
 | Offset / matching | within `design_state.constraints.specs.offset_mv_max` |
+| Closed loop (when `constraints.closed_loop` set) | transistor-level closed-loop run for **every** N in `n_values` (divider supports every N): lock time ≤ `lock_time_max_s`, ripple ≤ `ripple_max_v`, PM ≥ `pm_min_deg`, power ≤ `power_max_w` |
+| Parasitic margin | all specs met with `constraints.parasitic_margin` applied |
+| Manufacturing grid | all W/L/R/C dimensions on `constraints.manufacturing_grid_um` |
 | ERC | 0 unwaived errors |
 | All devices | in intended region with margin |
 
@@ -218,7 +249,7 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`topology_selection`) — hard-fail if missing:**
 - `constraints.supply.vdd_v` — supply for headroom budgeting
@@ -228,6 +259,8 @@ See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills
 **Optional (schema defaults apply when absent):**
 - `constraints.specs.phase_margin_deg` (default: 60)
 - `constraints.yield.target_sigma` (default: 3)
+- `constraints.closed_loop` (feedback loops / PLLs), `constraints.parasitic_margin`,
+  `constraints.ground_domains`, `constraints.manufacturing_grid_um` — gate on them when set
 
 Skip constraint validation entirely when invoked in fix-request-servicing mode (a
 `fix_request.id` was passed in the prompt).
@@ -237,7 +270,7 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode (
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/circuit/run_state.md` as the **first action** before launching any tool:
+Write `<MEM>/circuit/run_state.md` as the **first action** before launching any tool:
 ```markdown
 run_id:      circuit_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -249,7 +282,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/circuit/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/circuit/experiences.jsonl`
 keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
 `dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`. Set
 `signoff_achieved: false` until design_review passes; then `true`. Create the file and

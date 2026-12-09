@@ -183,11 +183,11 @@
       "source": "./plugins/infrastructure",
       "strict": true,
       "skills": [
-        "./skills/infrastructure",
-        "./skills/memory-keeper"
+        "./skills/analog-infrastructure",
+        "./skills/analog-memory-keeper"
       ],
       "agents": [
-        "./agents/infrastructure-orchestrator.md"
+        "./agents/analog-infrastructure-orchestrator.md"
       ]
     },
     {
@@ -196,10 +196,10 @@
       "source": "./plugins/meta",
       "strict": true,
       "skills": [
-        "./skills/pipeline-orchestration"
+        "./skills/analog-pipeline-orchestration"
       ],
       "agents": [
-        "./agents/pipeline-orchestrator.md"
+        "./agents/analog-pipeline-orchestrator.md"
       ]
     }
   ]

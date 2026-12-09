@@ -1,7 +1,7 @@
 # Behavioral / AMS Modeling — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:memory-keeper --domain modeling`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:analog-memory-keeper --domain modeling`).
 
 ## Known Failure Patterns & Fixes
 
@@ -29,4 +29,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper` from `experiences.jsonl`: `model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`.)_
+_(Populated by `analog-memory-keeper` from `experiences.jsonl`: `model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`.)_

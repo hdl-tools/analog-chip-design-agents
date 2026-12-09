@@ -3,8 +3,8 @@ name: parasitic-extraction
 description: >
   Run RC and coupling extraction on the verified layout and build a back-annotated post-layout
   netlist for sign-off simulation. Use when extracting parasitics from a physically-clean GDS,
-  building the PEX netlist for post-layout sign-off, or flagging a layout for parasitic
-  reduction.
+  building the PEX netlist for post-layout sign-off, or estimating parasitic degradation
+  (advisory) for post-layout sign-off.
 version: 1.0.0
 author: chuanseng-ng
 license: MIT
@@ -29,16 +29,17 @@ and must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/extraction/knowledge.md` — known extraction-deck settings, coupling-net recipes,
+1. `<MEM>/extraction/knowledge.md` — known extraction-deck settings, coupling-net recipes,
    back-annotation pitfalls, PDK extraction quirks. Incorporate its guidance into every run.
-2. `memory/extraction/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/extraction/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
 Extract R, C, and coupling parasitics from a physically-clean layout and build a
 back-annotated post-layout netlist for sign-off simulation. Five stages with explicit QoR
 gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it gates on the
-`pex_signoff` checkpoint and flags layouts for parasitic reduction when degradation is large.
+`pex_signoff` checkpoint. Degradation estimates are **advisory** (`pex.degradation`): extraction
+never opens a `spec_violation` fix_request; post-layout sign-off judges the spec.
 
 ---
 
@@ -63,6 +64,7 @@ gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it
 1. Configure the extraction deck for the target `constraints.pdk` and the required extraction type (R-only, RC, or RC+coupling) based on the block's sensitivity.
 2. Define the corner (best/worst-case parasitic) and the nets requiring coupling extraction (high-Z, matched, clock).
 3. Confirm the input GDS passed physical-verification (`design_state.physical_verification.signoff`) before extracting.
+4. Select the extractor from the decks the PDK actually ships (a PDK may ship a StarRC or Calibre xRC deck and no Quantus deck, or the reverse); record the choice and the deck path. Do not assume the tool named first in this skill.
 
 ### QoR Metrics to Evaluate
 - Extraction deck matches the PDK + requested type
@@ -117,7 +119,7 @@ gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it
 | Issue | Fix |
 |-------|-----|
 | Missing coupling on a high-Z net | Field-solve (FastCap) that net; add to the deck |
-| Coupling too large to meet specs | Flag → custom-layout (re-route/shield) |
+| Coupling looks large vs specs | Record in `pex.degradation` (advisory); post-layout sign-off decides |
 
 ### Output Required
 - Coupling report (aggressor/victim pairs, `coupling_caps`)
@@ -130,16 +132,23 @@ gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it
 1. Build the back-annotated PEX netlist (extracted R/C merged onto the LVS-matched devices) targeting the post-layout simulator.
 2. Preserve device/net names so post-layout results map back to the schematic and the `.measure` testbench.
 3. Confirm the PEX netlist size/runtime is tractable; reduce/lump non-critical parasitics if the netlist is too large.
+4. Sign-off extractors (StarRC, Calibre xRC) usually start from the LVS connectivity database: run the LVS/extraction-setup step the PDK recipe provides, then the extractor, then emit the netlist in the post-layout simulator's syntax (`pex.netlist_format`). If the extractor cannot write that syntax directly, use the converter the simulator or the site recipe provides; do not hand-translate.
+5. Sanitise names the target simulator rejects (characters such as `/ : # [ ] .` or a leading digit in extractor-generated instance names, e.g. coupling-capacitor instances) with a scripted, reversible rename; write the map to `pex.name_map`. Rename instances only, never the pin/net names the testbench probes.
+6. Reference the extracted netlist from the testbench with the simulator's include mechanism; do not paste it inline.
+7. Smoke-test the netlist with one short simulation (parse + operating point) before `pex_signoff`.
 
 ### QoR Metrics to Evaluate
 - PEX netlist assembles and name-maps to the schematic
 - Netlist size/runtime within budget
+- Netlist parses in the target simulator (smoke run passes)
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
 | Names don't map to testbench | Preserve LVS net names; re-annotate |
 | Netlist too large to simulate | Lump non-critical R/C; keep coupling on sensitive nets |
+| Simulator rejects extractor instance names | Scripted reversible rename (`pex.name_map`); re-run the smoke test |
+| Extractor cannot write the simulator's syntax | Use the simulator's / site recipe's converter; record `netlist_format` |
 
 ### Output Required
 - Back-annotated PEX netlist + back-annotation map
@@ -159,22 +168,23 @@ gates. Extraction is the bridge between a clean GDS and post-layout sign-off; it
 ### Domain Rules
 1. Confirm coverage, accuracy, coupling completeness, and a tractable PEX netlist.
 2. Honour the `pex_signoff` checkpoint when configured (human approval before post-layout sign-off).
-3. Hand the PEX netlist + back-annotation map to post-layout-signoff; flag large parasitic degradation to custom-layout.
+3. Hand the PEX netlist + back-annotation map to post-layout-signoff. Any degradation estimate (quick extracted-vs-schematic comparison) goes into `pex.degradation` with `advisory: true` and the worst nodes; it never sets `failure_class: spec_violation` and never opens a fix_request.
 
 ### Failure Escalation
 - Extraction error → extraction_setup (×2)
-- Large parasitic degradation → `fix_request` (`failure_class: spec_violation`, `route_to: custom-layout`)
+- Large parasitic degradation → record `pex.degradation` (advisory); post-layout-signoff is the spec judge
 
 ### Output Required
 - Extracted (PEX) netlist
 - Parasitic / coupling report
 - Back-annotation map
+- Advisory degradation record (`pex.degradation`), when estimated
 
 ---
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`extraction_setup`) — hard-fail if missing:**
 - `design_state.layout.gds` — the layout to extract
@@ -188,7 +198,7 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode.
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/extraction/run_state.md` as the **first action**:
+Write `<MEM>/extraction/run_state.md` as the **first action**:
 ```markdown
 run_id:      extraction_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -200,7 +210,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/extraction/experiences.jsonl`
+After each stage completes, upsert one JSON record in `<MEM>/extraction/experiences.jsonl`
 keyed by `run_id`. `key_metrics` fields: `r_count`, `c_count`, `coupling_caps`. Set
 `signoff_achieved: false` until pex_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.

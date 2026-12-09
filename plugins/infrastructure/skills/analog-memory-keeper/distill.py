@@ -28,9 +28,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from memory_root import resolve_memory_root  # noqa: E402
 
-# Memory domain folder names — the 14 design domains + infrastructure + meta.
+# Memory domain folder names — the 14 design domains + infrastructure + meta. Names the
+# digital suite also uses carry an "analog-" prefix (memory_root.DOMAIN_DIRS).
 VALID_DOMAINS = [
-    "architecture",
+    "analog-architecture",
     "modeling",
     "circuit",
     "sim",
@@ -44,13 +45,13 @@ VALID_DOMAINS = [
     "rf",
     "em",
     "ams-integration",
-    "infrastructure",
+    "analog-infrastructure",
     "meta",
 ]
 
 # Numeric key_metrics fields per domain (used for range computation).
 METRIC_FIELDS = {
-    "architecture": ["noise_budget_nv", "power_budget_mw", "area_estimate_um2"],
+    "analog-architecture": ["noise_budget_nv", "power_budget_mw", "area_estimate_um2"],
     "modeling": ["model_error_pct", "sim_speedup_x", "rnm_coverage_pct"],
     "circuit": ["dc_gain_db", "phase_margin_deg", "gbw_hz", "power_mw", "erc_errors"],
     "sim": ["worst_pm_deg", "worst_gain_db", "mc_yield_sigma", "failing_corners", "convergence_failures"],
@@ -64,7 +65,7 @@ METRIC_FIELDS = {
     "rf": ["nf_db", "gain_db", "iip3_dbm", "phase_noise_dbc_hz"],
     "em": ["q_factor", "srf_ghz", "fit_error_pct"],
     "ams-integration": ["top_lvs_errors", "ams_sim_pass", "connect_rule_errors"],
-    "infrastructure": ["tools_detected", "tools_missing", "wrappers_deployed", "mcp_servers_configured"],
+    "analog-infrastructure": ["tools_detected", "tools_missing", "wrappers_deployed", "mcp_servers_configured"],
     "meta": ["cross_domain_iterations", "fix_requests_processed", "fix_requests_abandoned"],
 }
 

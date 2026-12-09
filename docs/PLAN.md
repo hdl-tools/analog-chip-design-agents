@@ -138,8 +138,8 @@ orchestration), exactly as in the reference repo.
 | 12 | `…-rf` | `rf-design` | Design LNA/mixer/VCO/PLL/PA; S-param, harmonic balance, Pnoise/PAC, IP3, load-pull |
 | 13 | `…-em` | `em-modeling` | Solve EM for inductors/transformers/transmission-lines/antennas; extract/fit S-parameter models |
 | 14 | `…-ams-integration` | `ams-integration` | Qualify analog IP, assemble mixed-signal top, boundary/connect rules, chip-level AMS sim |
-| 15 | `analog-design-infrastructure` | `infrastructure` + `memory-keeper` | Detect analog/RF tools, deploy JSON wrappers, configure MCP servers, distil memory |
-| 16 | `analog-design-meta` | `pipeline-orchestration` | Drive closed-loop spec↔circuit↔layout feedback via `design_state.json` fix_requests with iteration cap |
+| 15 | `analog-design-infrastructure` | `analog-infrastructure` + `analog-memory-keeper` | Detect analog/RF tools, deploy JSON wrappers, configure MCP servers, distil memory |
+| 16 | `analog-design-meta` | `analog-pipeline-orchestration` | Drive closed-loop spec↔circuit↔layout feedback via `design_state.json` fix_requests with iteration cap |
 
 > **Optional consolidation:** #9 `post-layout-signoff` reuses the
 > `circuit-simulation` skill heavily (same simulators, extracted netlist). If we
@@ -275,7 +275,7 @@ ngspice/Xyce session for measurement sweeps, Magic/Netgen session for iterative
 LVS). *Full-flow / long EM solves* run via Bash and read output files. Reuse the
 reference's `mcp-adapter.py` / `mcp-session-adapter.py` adapter pattern.
 
-**`memory-keeper`** sub-skill: distils `experiences.jsonl` → `knowledge.md` per
+**`analog-memory-keeper`** sub-skill: distils `experiences.jsonl` → `knowledge.md` per
 domain (known convergence fixes, PDK device quirks, matching recipes, EM mesh
 settings) — copied from the reference with analog examples.
 
@@ -338,7 +338,7 @@ Domain fields merged on completion mirror the reference (`circuit`, `sim`,
 `memory/<domain>/knowledge.md` (Tier-2 distilled) + `memory/<domain>/experiences.jsonl`
 (Tier-1 append/upsert by `run_id`) for every domain in §4. `run_state.md` per
 domain for resume-after-interruption, identical to the reference. Distillation via
-`analog-design-infrastructure:memory-keeper`.
+`analog-design-infrastructure:analog-memory-keeper`.
 
 ---
 
@@ -374,8 +374,8 @@ analog-chip-design-agents/
 │   ├── rf/                {…, skills/rf-design/SKILL.md}
 │   ├── em/                {…, skills/em-modeling/SKILL.md}
 │   ├── ams-integration/   {…, skills/ams-integration/SKILL.md}
-│   ├── infrastructure/    {…, skills/infrastructure/SKILL.md, skills/memory-keeper/{SKILL.md,distill.py}, tools/, mcp/}
-│   └── meta/              {…, skills/pipeline-orchestration/SKILL.md}
+│   ├── infrastructure/    {…, skills/analog-infrastructure/SKILL.md, skills/analog-memory-keeper/{SKILL.md,distill.py}, tools/, mcp/}
+│   └── meta/              {…, skills/analog-pipeline-orchestration/SKILL.md}
 ├── ides/                  {copilot/, gemini/, opencode/, codex/}   ← multi-assistant export
 ├── memory/                {<domain>/knowledge.md, <domain>/experiences.jsonl}
 ├── tools/qor_trends.py

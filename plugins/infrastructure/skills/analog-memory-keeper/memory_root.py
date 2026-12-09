@@ -5,13 +5,19 @@ Resolution order (highest priority first):
   1. an explicit path argument (e.g. the caller's ``--memory-root``)
   2. the ``$CHIP_DESIGN_MEMORY_ROOT`` environment variable
   3. the central default ``<xdg_data>/chip-design-agents/<FLAVOR>/memory``
-  4. the in-repo ``memory/`` seed as a last resort (only if the central
-     location cannot be created)
+
+There is no further fallback: if the chosen root cannot be created the resolver
+exits non-zero. Never substitute a workspace ``memory/`` directory — it may belong
+to another suite (e.g. the digital suite uses the same domain names).
 
 The in-repo ``memory/`` tree is the version-controlled SEED. On first
 resolution the central root is created and each ``<domain>/knowledge.md`` is
 copied in if absent (never overwriting accumulated data). Runtime artifacts
 (``experiences.jsonl`` / ``run_state.md``) are never seeded or overwritten.
+Seed dirs whose names collide with the digital suite are stored under an
+``analog-`` prefix (``DOMAIN_DIRS``). An installed plugin copy has no repo
+seed; ``install.sh`` seeds the central root from the checkout, or set
+``$CHIP_DESIGN_MEMORY_SEED`` to a seed tree.
 
 Both ``distill.py`` and ``tools/qor_trends.py`` import this module so writers
 (orchestrators) and readers (analysis tools) resolve the same root.
@@ -26,9 +32,22 @@ from pathlib import Path
 
 FLAVOR = "analog"  # "digital" in the digital repo
 
-# plugins/infrastructure/skills/memory-keeper/memory_root.py -> repo root is parents[4]
+# plugins/infrastructure/skills/analog-memory-keeper/memory_root.py -> repo root is parents[4]
+# (only in a checkout; an installed plugin copy has no repo around it).
 REPO_ROOT = Path(__file__).resolve().parents[4]
-SEED_ROOT = REPO_ROOT / "memory"
+_REPO_SEED = REPO_ROOT / "memory"
+SEED_ROOT = (Path(os.environ["CHIP_DESIGN_MEMORY_SEED"]).expanduser()
+             if os.environ.get("CHIP_DESIGN_MEMORY_SEED")
+             else _REPO_SEED if (REPO_ROOT / "plugins" / "infrastructure").is_dir()
+             else None)
+
+# Seed dir name -> memory-root dir name, for domains whose name the digital suite also
+# uses, so a root shared by both suites (e.g. $CHIP_DESIGN_MEMORY_ROOT=$PWD/memory)
+# never mixes their records.
+DOMAIN_DIRS = {
+    "architecture": "analog-architecture",
+    "infrastructure": "analog-infrastructure",
+}
 
 
 def _xdg_data_home() -> Path:
@@ -53,14 +72,15 @@ def seed_if_absent(seed_root: Path, dest_root: Path) -> list[str]:
     existing ``knowledge.md``. Returns the list of domains seeded.
     """
     seeded: list[str] = []
-    if not seed_root.is_dir() or seed_root.resolve() == dest_root.resolve():
+    if seed_root is None or not seed_root.is_dir() or seed_root.resolve() == dest_root.resolve():
         return seeded
     for know in sorted(seed_root.glob("*/knowledge.md")):
-        target = dest_root / know.parent.name / "knowledge.md"
+        name = DOMAIN_DIRS.get(know.parent.name, know.parent.name)
+        target = dest_root / name / "knowledge.md"
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(know, target)
-            seeded.append(know.parent.name)
+            seeded.append(name)
     return seeded
 
 
@@ -72,16 +92,31 @@ def migrate_repo_local(seed_root: Path, dest_root: Path) -> list[str]:
     Never merges. Returns a list of ``"<domain>/<file>"`` entries moved.
     """
     moved: list[str] = []
-    if not seed_root.is_dir() or seed_root.resolve() == dest_root.resolve():
+    if seed_root is None or not seed_root.is_dir() or seed_root.resolve() == dest_root.resolve():
         return moved
     for name in ("experiences.jsonl", "run_state.md"):
         for src in sorted(seed_root.glob(f"*/{name}")):
-            target = dest_root / src.parent.name / name
+            target = dest_root / DOMAIN_DIRS.get(src.parent.name, src.parent.name) / name
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(target))
                 moved.append(f"{src.parent.name}/{name}")
     return moved
+
+
+def rename_legacy_dirs(root: Path) -> list[str]:
+    """Rename pre-prefix domain dirs (``architecture`` -> ``analog-architecture``) in the
+    flavor-private central root only, never in a possibly shared root, and only when the
+    new dir does not exist yet."""
+    renamed: list[str] = []
+    if root.resolve() != central_root().resolve():
+        return renamed
+    for old, new in DOMAIN_DIRS.items():
+        src, dst = root / old, root / new
+        if src.is_dir() and not dst.exists():
+            src.rename(dst)
+            renamed.append(f"{old}->{new}")
+    return renamed
 
 
 def resolve_memory_root(explicit: str | None = None, *, create: bool = True,
@@ -96,9 +131,11 @@ def resolve_memory_root(explicit: str | None = None, *, create: bool = True,
     if create:
         try:
             root.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            # Central location unwritable: fall back to the in-repo seed tree.
-            return SEED_ROOT
+        except OSError as exc:
+            # No silent fallback (a workspace memory/ may belong to another suite).
+            raise SystemExit(f"memory root {root} is not writable ({exc}); pass --memory-root "
+                             "or set CHIP_DESIGN_MEMORY_ROOT") from exc
+        rename_legacy_dirs(root)
         if seed:
             seed_if_absent(SEED_ROOT, root)
     return root

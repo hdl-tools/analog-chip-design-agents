@@ -1,7 +1,7 @@
 # Architecture — Distilled Knowledge (Tier 2)
 
-Seeded known patterns. The `memory-keeper` skill merges new entries from
-`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:memory-keeper --domain architecture`).
+Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
+`experiences.jsonl` as runs accumulate (`/analog-design-infrastructure:analog-memory-keeper --domain architecture`).
 
 ## Known Failure Patterns & Fixes
 
@@ -33,4 +33,4 @@ Seeded known patterns. The `memory-keeper` skill merges new entries from
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper` from `experiences.jsonl`: `noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`.)_
+_(Populated by `analog-memory-keeper` from `experiences.jsonl`: `noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`.)_

@@ -31,9 +31,9 @@ must never happen.
 
 Before executing or advising on **any** stage, read the following if they exist:
 
-1. `memory/em/knowledge.md` — known meshing recipes, passivity/fit fixes, de-embedding patterns,
+1. `<MEM>/em/knowledge.md` — known meshing recipes, passivity/fit fixes, de-embedding patterns,
    solver-selection rules, and PDK/tool quirks. Incorporate its guidance into every stage.
-2. `memory/em/run_state.md` — current run identity for resume-after-interruption.
+2. `<MEM>/em/run_state.md` — current run identity for resume-after-interruption.
 
 ## Purpose
 
@@ -46,7 +46,7 @@ reads as a passive input. Its loop-backs are stage-local (passivity/fit fail →
 modeling does **not** open `fix_request`s, but it **services** rf-design-raised ones
 (`route_to: em-modeling`): when dispatched with a `fix_request.id` it re-solves the passive toward a
 higher-Q / higher-SRF target and closes the entry with a `circuit_response` so the
-pipeline-orchestrator re-validates RF.
+analog-pipeline-orchestrator re-validates RF.
 
 ---
 
@@ -242,7 +242,7 @@ pipeline-orchestrator re-validates RF.
 1. Confirm passivity, convergence, fit accuracy, and physical sanity all pass.
 2. Publish the Touchstone + fitted lumped model into `design_state.em` for `rf-design` to consume.
 3. In fix-servicing mode, close the serviced `fix_request` (`status: fixed`) with a
-   `circuit_response` and report PASS so the pipeline-orchestrator re-validates RF.
+   `circuit_response` and report PASS so the analog-pipeline-orchestrator re-validates RF.
 
 ### Failure Handling
 - Passivity / fit fail after the retry cap → escalate to the user with the failing
@@ -258,7 +258,7 @@ pipeline-orchestrator re-validates RF.
 
 ## Constraint Validation
 
-See [`plugins/meta/skills/pipeline-orchestration/SKILL.md`](../../../meta/skills/pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
+See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.
 
 **Required at entry (`em_setup`) — hard-fail if missing:**
 - `constraints.pdk` — the metal stack-up / substrate (without it there is no geometry to solve)
@@ -274,7 +274,7 @@ validation entirely when invoked in re-solve / fix-servicing mode.
 ## Memory
 
 ### Run state (write before first stage, update after each stage)
-Write `memory/em/run_state.md` as the **first action**:
+Write `<MEM>/em/run_state.md` as the **first action**:
 ```markdown
 run_id:      em_<YYYYMMDD>_<HHMMSS>
 design_name: <design>
@@ -286,7 +286,7 @@ last_stage:  null
 Update `last_stage` to the completed stage name only after each stage finishes successfully.
 
 ### Write on stage completion
-After each stage completes, upsert one JSON record in `memory/em/experiences.jsonl` keyed by
+After each stage completes, upsert one JSON record in `<MEM>/em/experiences.jsonl` keyed by
 `run_id`. `key_metrics` fields: `q_factor`, `srf_ghz`, `fit_error_pct`. Set
 `signoff_achieved: false` until em_signoff passes; then `true`. Create the file and parent
 directories if they do not exist.

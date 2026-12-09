@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """run_pipeline.py — end-to-end driver for the cross-domain fix_request loop.
 
-A lightweight, dependency-free replica of the meta pipeline-orchestrator's dispatch
-rules (see plugins/meta/agents/pipeline-orchestrator.md and
-plugins/meta/skills/pipeline-orchestration/SKILL.md). It drives a design_state.json
+A lightweight, dependency-free replica of the meta analog-pipeline-orchestrator's dispatch
+rules (see plugins/meta/agents/analog-pipeline-orchestrator.md and
+plugins/meta/skills/analog-pipeline-orchestration/SKILL.md). It drives a design_state.json
 through the open -> claimed -> fixed lifecycle so the closed-loop wiring can be
 regression-tested without invoking live LLM orchestrators or EDA tools.
 
@@ -98,7 +98,7 @@ def _append_history(state: dict, clock: Clock, stage: str, decision: str,
                     constraint_ref=None) -> None:
     state.setdefault("history", []).append({
         "timestamp": clock.now(),
-        "agent": "pipeline-orchestrator",
+        "agent": "analog-pipeline-orchestrator",
         "stage": stage,
         "decision": decision,
         "confidence": "high",
@@ -151,7 +151,7 @@ def run(state: dict, scenario: dict, validate: bool = True) -> dict:
             if state["cross_domain_iteration_count"] >= cap:
                 state["pending_approval"] = {
                     "type": "escalation",
-                    "agent": "pipeline-orchestrator",
+                    "agent": "analog-pipeline-orchestrator",
                     "reason": (f"resource_limit: fix_request loop reached {cap} cross-domain "
                                f"iterations on {fr['id']} — relax the spec, raise the cap, "
                                f"or accept current QoR"),
@@ -170,7 +170,7 @@ def run(state: dict, scenario: dict, validate: bool = True) -> dict:
                 fr.setdefault("history", []).append({
                     "timestamp": clock.now(), "agent": servicer,
                     "from_status": "open", "to_status": "claimed",
-                    "note": f"Claimed by pipeline-orchestrator dispatch -> {servicer}",
+                    "note": f"Claimed by analog-pipeline-orchestrator dispatch -> {servicer}",
                 })
                 _append_history(state, clock, "dispatch_circuit_design", "proceed",
                                 "none", "proceed", f"dispatched {servicer} for {fr['id']}",
@@ -221,7 +221,7 @@ def run(state: dict, scenario: dict, validate: bool = True) -> dict:
         else:
             state["pending_approval"] = {
                 "type": "checkpoint",
-                "agent": "pipeline-orchestrator",
+                "agent": "analog-pipeline-orchestrator",
                 "reason": f"checkpoint gate: {cp} requires human approval before sign-off",
                 "stage": cp,
             }

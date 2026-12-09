@@ -37,13 +37,51 @@ Prefer the KLayout/Magic batch MCP for DRC pre-checks and scripted generation if
 fall back to `wrap-magic.sh` / `wrap-klayout.sh` then direct execution. Read summary/report
 files, not raw GDS dumps.
 
+### Headless sites (no interactive layout editor)
+When only batch access exists, use the skill's headless path: Virtuoso SKILL batch PCell
+generation into an OA library, or dump the PDK PCell geometries once in batch and generate GDS
+with gdstk/gdspy. Record which in `layout.database` (`oa` | `gds_only`); GDS-only means the
+OA-based abstract/LEF and extraction-from-OA paths are unavailable downstream.
+
+## Compute
+
+Read `pipeline_config.compute` (jq projection) before any tool run.
+- Run every EDA tool through the suite's generic wrapper `wrap-tool` (put on PATH by
+  `install.sh`; absolute path in `pipeline_config.compute.wrapper`), from the stage's scratch
+  directory (some tools write side files into the cwd; the wrapper finds `design_state.json`
+  in a parent directory, or set `DESIGN_STATE`):
+  `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
+  Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+- Record each stage as it completes with `stage-done --agent custom-layout-orchestrator --domain layout --stage <stage>
+  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
+  hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+- Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
+  from outside the run directory unless SPEC.md or the user names it; then record it in
+  `provenance.external_sources` as `{path, reason}`.
+- Keep trial variants under `candidates/` next to the active file; only active files live in the
+  main directories, and an applied change is re-recorded with `--produced`.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
+- JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
+  file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
+- Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
+  one job per corner group or the simulator's own batch tool, never hundreds of one-point jobs.
+- `required: true` and the wrapper exits 125 (submit failed): set
+  `failure_class: resource_limit` and escalate. Never run a tool locally when
+  `local_fallback` is false (the wrapper refuses).
+- Light post-processing (parsing, plotting, python models) may run locally.
+
 ## Fix-Request Servicing Mode
-When invoked with a `fix_request.id` in the prompt (routed here by the pipeline-orchestrator
+When invoked with a `fix_request.id` in the prompt (routed here by the analog-pipeline-orchestrator
 with `route_to: custom-layout`):
 1. Read the entry from `design_state.fix_requests[]`; set `status: open→claimed` (append a `fix_request.history[]` entry).
 2. Skip constraint validation and checkpoint gates (these gate forward progress, not repair).
 3. Re-enter at `analog_routing` (or `analog_placement` if the fault is placement/matching, or `layout_finishing` for antenna/density), targeting the `spec_or_metric` / violation named in the entry.
-4. On success, set `status: claimed→fixed`, populate `fix_request.circuit_response` (an object with `fixed_at`, `diff_summary`, `files_changed`), and terminate so the pipeline-orchestrator can re-validate via physical-verification (or post-layout).
+4. On success, set `status: claimed→fixed`, populate `fix_request.circuit_response` (an object with `fixed_at`, `diff_summary`, `files_changed`), and terminate so the analog-pipeline-orchestrator can re-validate via physical-verification (or post-layout).
 
 ## Loop-Back Rules
 - layout_check FAIL (geometry/spacing)        → analog_routing    (max 3×)
@@ -53,7 +91,10 @@ with `route_to: custom-layout`):
 ## Sign-off Criteria (all required, at layout_check)
 - Pre-DRC geometry clean (no obvious spacing/width/density flags)
 - Matched arrays common-centroid + symmetric placement/routing
-- Sensitive/bias nets shielded; antenna ratios within PDK limits; density within window
+- Sensitive/bias nets shielded; antenna ratios within PDK limits; density within window (or,
+  for a hard macro whose spec defers fill to chip level, fill-exclude markers placed and the
+  measured density recorded)
+- Substrate partitioned per `constraints.ground_domains`
 
 ## Stage Agent Output Format
 ```json
@@ -76,17 +117,24 @@ with `route_to: custom-layout`):
 3. Constraint validation (at `layout_floorplan`, skip in fix-request-servicing mode): require `design_state.circuit.netlist` (or `schematic_ref`) and `constraints.pdk`. On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. `constraints.area_um2` is optional (skip area gating with a note when absent).
 4. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema below); derive `retry_strategy` from `failure_class` via the pipeline-orchestration mapping (`drc_lvs|tool_error ⇒ regenerate`; `matching|connectivity ⇒ refine`; `none ⇒ none`). Tag `constraint_ref` (e.g. `"area_um2"`, or a fix_request id).
 5. Output: GDS, device-matching report, pre-DRC summary, and layout-sensitivity notes for extraction.
+6. LVS source: use circuit-design's deck-aware LVS/CDL export (`circuit.lvs_netlist`) as-is. Never rewrite it (device
+   names, R/C cards, bulk nets, or C values taken from the layout's own extraction); if it is
+   not deck-readable, report it so a fix_request goes to circuit-design.
+7. Ground domains: partition the substrate per `constraints.ground_domains` (skill
+   `layout_floorplan` / `device_generation` rules). A substrate/ground-net conflict in LVS is
+   fixed in the layout (substrate cut or isolated well), never by re-tying bulks in the source.
 
 ## Memory
 
 **Memory root (`<MEM>`).** Resolve the memory root once at session start, in priority
 order: (1) an explicit `--memory-root`, (2) the `$CHIP_DESIGN_MEMORY_ROOT` environment
 variable, (3) the central default
-`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`, (4) the in-repo
-`memory/` seed as a last resort. Use the resolved absolute path as `<MEM>` for every memory
-read/write below — never the literal `memory/` directory. To print it, run the resolver:
-`python3 plugins/infrastructure/skills/memory-keeper/memory_root.py`. See the memory-keeper
-skill's "Memory Root Resolution" section.
+`${XDG_DATA_HOME:-$HOME/.local/share}/chip-design-agents/analog/memory`. Never use a workspace
+`memory/` directory (it may be another suite's). Use the resolved absolute path as `<MEM>` for
+every memory read/write below. To print it, run `python3 <dir>/memory_root.py`, where `<dir>` is
+the installed `analog-memory-keeper` skill directory (checkout:
+`plugins/infrastructure/skills/analog-memory-keeper/`). See the memory-keeper skill's "Memory
+Root Resolution" section.
 
 
 ### Read (session start)
@@ -144,6 +192,7 @@ Domain fields to merge:
 {
   "layout": {
     "gds": "<path>",
+    "database": "oa | gds_only",
     "area_um2": null,
     "matching_sigma_pct": null,
     "density_pct": null,

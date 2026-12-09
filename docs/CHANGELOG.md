@@ -1,5 +1,89 @@
 # Changelog
 
+## [Unreleased] — chipagents-pll-gaps: ChipAgents install + name collisions
+
+### Changed
+
+- **Closed-loop re-budget and PM evidence are enforced.** `stage-done` now orders the gates
+  by recency: after any re-budget, a new `architecture_signoff` must come before
+  `topology_selection`, and that must come after the latest sign-off before `device_sizing`.
+  `sim_signoff` is refused while any `requires_simulation` figure is null or has
+  `<k>_source: analytic` in `sim.closed_loop`. The circuit-simulation skill now has
+  transistor-level PLL PM recipes (`loop_gain_ac` and `step_fit`). The architecture skill
+  budgets Kvco at each lock point and forbids widening a contract without approval. The
+  pipeline refuses to mark a fix_request `fixed` without the servicer's `stage-done` entries
+  and an independent re-validation, and writes `pipeline.in_flight` before each dispatch.
+- **Renamed agents/skills that collided with `digital-chip-design-agents`.** Hosts that
+  link agents by file name and skills by directory name (ChipAgents) silently let one
+  suite shadow the other. Renamed `infrastructure-orchestrator` →
+  `analog-infrastructure-orchestrator`, `pipeline-orchestrator` →
+  `analog-pipeline-orchestrator`, and skills `infrastructure`, `memory-keeper`,
+  `pipeline-orchestration` → `analog-*`. CI now checks name = file/dir name and rejects
+  names used by the digital suite.
+
+### Fixed (r2 dispatch 1, G21-G23)
+
+- **Architecture sign-off gate (G33).** The architecture agent's sign-off list now requires `loop_budget.contract`, `requires_simulation` and an acquisition slew `t_slew_s` within the lock time. `stage-done` refuses `architecture_signoff --decision proceed` on a closed-loop design until they hold.
+- **Queues keyed by tool name (G32).** `wrap-tool` looks a queue up by `--class`, then the profile/tool name and its `extends` chain (`adice5` → `adice`), then the class, then `default`. adice and spectre share class `spice` but need different site queues.
+- **`stage-done` records each stage (G13, G25, G29).** It is a new tool linked next to `wrap-tool`. One call per stage does three things:
+  - appends the history entry;
+  - hashes the files the stage produced under `artifacts{}`;
+  - upserts the memory record (`experiences.jsonl`, `run_state.md`).
+  `--used` refuses to record a stage whose input changed since its owner recorded it, and `--verify` checks files on demand. All 16 agents must call it. The pipeline treats a dispatch with no records as not done, and verifies the fix_request's netlists before re-validation.
+- **No design reuse from outside the run (G26).** Agents work only from SPEC.md, the design state and the run directory. A reused external design must be named by the spec or the user, and is recorded in `provenance.external_sources`. Trial variants go under `candidates/`.
+- **Contract loop-back to architecture (G27).**
+  - The loop budget writes `loop_budget.contract` ranges and `requires_simulation`, and budgets the acquisition slew.
+  - Circuit-design and simulation open `route_to: analog-architecture` when a measured Kvco or Icp leaves its range, and the pipeline routes those to the architecture orchestrator.
+  - PM sign-off must come from a simulated PM.
+- **Lint before submit (G28).** `compute.lint` maps a file extension to a linter argv. `wrap-tool` lints matching file arguments, including those inside `bash -c`, and returns LINT_FAIL (exit 4) without submitting. The infrastructure stage discovers the site linters.
+- **ChipAgents dropped every analog agent profile (G24).** ChipAgents takes
+  `model: small|medium|large`; `install.sh --ide chipagents` now maps the Claude aliases
+  (haiku/sonnet/opus) in the installed copies, so all 16 orchestrators load again.
+
+- **Wrapper not found after install (G21).** `install.sh` / `install.mjs` link
+  `wrap-tool` into `${ANALOG_AGENTS_BIN:-~/.local/bin}`; all orchestrators call `wrap-tool`
+  (absolute path in `compute.wrapper`) instead of a repo-relative path, and must escalate
+  rather than write their own wrapper. The wrapper finds `design_state.json` in a parent dir.
+- **`compute` written off-schema (G22).** `compute_discovery` gives the exact object, and
+  passes only on `wrap-tool --check` ok plus a probe job with a job id.
+- **Site scheduler flags (G23).** `compute.submit` (argv template) replaces the built-in
+  submit flags, e.g. LSF `bsub -K`; `compute.job_setup` runs before the tool in the job;
+  `Job ID: <n>`-style submit output is parsed.
+
+### Added
+
+- **`install.sh --ide chipagents`.** Registers the checkout as a ChipAgents marketplace
+  and installs/updates all plugins via the ChipAgents plugin CLI
+  ([`installation.md`](installation.md) Option E).
+- **Generic EDA wrapper.** `plugins/infrastructure/tools/wrap-tool.py -- <cmd>` runs any tool
+  locally or (`--farm`, implied when `compute.required`) as one blocking LSF / Slurm / SGE job
+  from `pipeline_config.compute`, and prints the compact JSON with a `job` ledger entry.
+  Parsing is data: `tool-profiles.json` (ADICE, Spectre, Calibre DRC/LVS/PEX with WARN at 0
+  rulechecks, StarRC, Quantus, ngspice, Xyce, generic), extendable per site with
+  `WRAP_TOOL_PROFILES`. Proprietary tools use it only (no MCP config). New infrastructure stage
+  `compute_discovery` writes `pipeline_config.compute`; with `required: true` version probes run
+  in one scheduler job. Shared `## Compute` section in all 16 orchestrators (CI test).
+- **Schema shipped in a plugin.** `design_state.schema.json` now lives in
+  `plugins/meta/skills/analog-pipeline-orchestration/`; `docs/design_state.schema.json` is an
+  identical copy (CI identity check). New keys: `pipeline_config.compute`,
+  `pipeline_config.max_hygiene_iterations`, `hygiene_iteration_count`, `jobs[]`,
+  `constraints.closed_loop` / `parasitic_margin` / `ground_domains` /
+  `manufacturing_grid_um`, `sim.closed_loop`, `post_layout.closed_loop`,
+  `physical_verification.density_disposition`, fix_request `fix_class` and status `verified`.
+- **Tests.** `tests/test_wrappers.py` (fake tools + fake `bsub`), `tests/test_schema.py`,
+  `tests/test_memory_root.py`.
+
+### Changed (infrastructure, phase 2)
+
+- **SPICE critical path.** `environment_validation` accepts any of ngspice, Xyce, Spectre,
+  ADICE or HSPICE (and proprietary layout/PV tools for layout flows); none is individually
+  mandatory. [`pdk_support.md`](pdk_support.md) adds a "foundry PDK via site setup" tier.
+- **Memory root.** No fallback to a repo or workspace `memory/` (the resolver exits non-zero
+  instead); installed agents run `memory_root.py` from the installed `analog-memory-keeper`
+  skill directory. Domains whose names the digital suite also uses are stored as
+  `analog-architecture/` and `analog-infrastructure/` (seed dirs unchanged; old dirs in the
+  central analog root are renamed on first resolution). `distill.py` domain names follow.
+
 ## [Unreleased] — feat/predictive-pdks: add freepdk45 + asap7
 
 ### Added

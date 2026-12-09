@@ -31,7 +31,7 @@ def qor_trends():
 
 @pytest.fixture(scope="session")
 def distill():
-    return _load("distill", "plugins/infrastructure/skills/memory-keeper/distill.py")
+    return _load("distill", "plugins/infrastructure/skills/analog-memory-keeper/distill.py")
 
 
 @pytest.fixture(scope="session")

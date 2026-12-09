@@ -10,10 +10,10 @@
   "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
-    "./skills/infrastructure",
-    "./skills/memory-keeper"
+    "./skills/analog-infrastructure",
+    "./skills/analog-memory-keeper"
   ],
   "agents": [
-    "./agents/infrastructure-orchestrator.md"
+    "./agents/analog-infrastructure-orchestrator.md"
   ]
 }

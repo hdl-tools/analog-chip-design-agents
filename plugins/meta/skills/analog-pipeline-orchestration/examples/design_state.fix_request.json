@@ -17,6 +17,7 @@
       "created_by": "circuit-simulation-orchestrator",
       "failure_class": "spec_violation",
       "retry_strategy": "refine",
+      "fix_class": "performance",
       "analysis_name": "ac_stability",
       "spec_or_metric": "phase_margin_deg",
       "corner": "ss_125C_vmin",
@@ -52,7 +53,7 @@
           "agent": "circuit-design-orchestrator",
           "from_status": "open",
           "to_status": "claimed",
-          "note": "Claimed by pipeline-orchestrator dispatch #1"
+          "note": "Claimed by analog-pipeline-orchestrator dispatch #1"
         },
         {
           "timestamp": "2026-03-10T11:00:00Z",
@@ -105,7 +106,7 @@
           "agent": "em-modeling-orchestrator",
           "from_status": "open",
           "to_status": "claimed",
-          "note": "Claimed by pipeline-orchestrator dispatch (route_to: em-modeling)"
+          "note": "Claimed by analog-pipeline-orchestrator dispatch (route_to: em-modeling)"
         },
         {
           "timestamp": "2026-03-10T11:10:00Z",
@@ -144,7 +145,7 @@
     },
     {
       "timestamp": "2026-03-10T11:20:00Z",
-      "agent": "pipeline-orchestrator",
+      "agent": "analog-pipeline-orchestrator",
       "stage": "pipeline_signoff",
       "decision": "proceed",
       "confidence": "high",

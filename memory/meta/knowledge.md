@@ -1,6 +1,6 @@
 # Pipeline Orchestration (meta) — Distilled Knowledge (Tier 2)
 
-Seeded known loop patterns. Distilled by `/analog-design-infrastructure:memory-keeper --domain meta`.
+Seeded known loop patterns. Distilled by `/analog-design-infrastructure:analog-memory-keeper --domain meta`.
 
 ## Known Loop Patterns & Handling
 
@@ -26,4 +26,4 @@ Seeded known loop patterns. Distilled by `/analog-design-infrastructure:memory-k
 
 ## Metric Baselines
 
-_(Populated by `memory-keeper`: `cross_domain_iterations`, `fix_requests_processed`, `fix_requests_abandoned`.)_
+_(Populated by `analog-memory-keeper`: `cross_domain_iterations`, `fix_requests_processed`, `fix_requests_abandoned`.)_
