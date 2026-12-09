@@ -127,11 +127,11 @@ def test_farm_submit_lsf(tmp_path):
     assert job["state"] == "done" and job["rc"] == 0
 
 
-FAKE_RS_BSUB = """# fake RS bsub: -K needs a count; prints 'Job ID: n'; returns the job rc
+FAKE_RS_BSUB = """# fake site bsub wrapper: -K needs a count; prints 'Job ID: n'; returns the job rc
 [[ $1 == -K && $2 =~ ^[0-9]+$ ]] || { echo "*ERROR*, bsub: expected non-negative integer for -K option."; exit 1; }
 shift 2
 while [[ $# -gt 0 && $1 == -* ]]; do shift 2; done
-echo "Job ID: 97346027, Queue: q1"
+echo "Job ID: 97346027, Queue: normal"
 "$@"
 """
 
@@ -140,7 +140,7 @@ def test_submit_template_job_setup_and_parent_state(tmp_path):
     _exe(tmp_path, "bsub", FAKE_RS_BSUB)
     _exe(tmp_path, "adice5", 'echo "vripple = $VR"\n')
     (tmp_path / "env.sh").write_text("export VR=1.5e-3\n")
-    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "normal"},
            job_shell="bash", job_setup=f". {tmp_path}/env.sh",
            submit=["bsub", "-K", "2", "-q", "{queue}", "-o", "{log}"])
     scratch = tmp_path / "sim" / "tt"
@@ -148,13 +148,13 @@ def test_submit_template_job_setup_and_parent_state(tmp_path):
     res, out = _run(["--stage", "closed_loop", "--", "adice5", "-b", "tb.use"], scratch, [tmp_path])
     assert res.returncode == 0 and out["status"] == "PASS", (res.stderr, out)
     assert out["summary"]["measures"]["vripple"] == pytest.approx(1.5e-3)
-    assert out["job"]["id"] == "97346027" and out["job"]["queue"] == "q1"
+    assert out["job"]["id"] == "97346027" and out["job"]["queue"] == "normal"
 
 
 def test_rs_tool_failure_is_not_submit_failure(tmp_path):
     _exe(tmp_path, "bsub", FAKE_RS_BSUB)
     _exe(tmp_path, "adice5", "exit 3\n")
-    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "normal"},
            submit=["bsub", "-K", "2", "-q", "{queue}"])
     res, out = _run(["--", "adice5"], tmp_path, [tmp_path])
     assert res.returncode == 3 and out["job"]["state"] == "exit", out
@@ -163,15 +163,15 @@ def test_rs_tool_failure_is_not_submit_failure(tmp_path):
 def test_check_compute(tmp_path):
     _exe(tmp_path, "bsub", FAKE_RS_BSUB)
     (tmp_path / "design_state.json").write_text(json.dumps(
-        {"compute": {"scheduler": "ADI RS", "queues": {"adice5/f10": "adice"}}}))
+        {"compute": {"scheduler": "site-wrapper", "queues": {"sim/tool": "sim_q"}}}))
     res, out = _run(["--check"], tmp_path, [tmp_path])
     assert res.returncode == 2 and "top-level `compute`" in out["errors"][0], out
     _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
-           queues={"adice5": "adice"})
+           queues={"adice5": "sim_q"})
     res, out = _run(["--check"], tmp_path, [tmp_path])
     assert res.returncode == 2 and any("no queue for classes" in e for e in out["errors"]), out
     _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
-           queues={"spice": "adice", "default": "q1"}, submit=["bsub", "-K", "2", "-q", "{queue}"])
+           queues={"spice": "sim_q", "default": "normal"}, submit=["bsub", "-K", "2", "-q", "{queue}"])
     res, out = _run(["--check"], tmp_path, [tmp_path])
     assert res.returncode == 0 and out["ok"] and out["wrapper"].endswith("wrap-tool.py"), out
 
@@ -181,7 +181,7 @@ def test_lint_fail_skips_submit(tmp_path):
     _exe(tmp_path, "lintuse", 'grep -q BAD "$1" && { echo "line 3: syntax error"; exit 1; }; exit 0\n')
     (tmp_path / "bad.use").write_text("go\nBAD\n")
     (tmp_path / "ok.use").write_text("go\n")
-    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "q1"},
+    _state(tmp_path, scheduler="lsf", required=True, local_fallback=False, queues={"default": "normal"},
            lint={".use": ["lintuse", "{file}"]})
     res, out = _run(["--", "bash", "-c", ". env.sh; adice5 -b bad.use"], tmp_path, [tmp_path])
     assert res.returncode == 4 and out["status"] == "LINT_FAIL", out
@@ -196,10 +196,10 @@ def test_queue_by_tool_name_before_class(tmp_path):
     _exe(tmp_path, "adice5", "echo ok\n")
     _state(tmp_path, scheduler="lsf", required=True, local_fallback=False,
            submit=["bsub", "-q", "{queue}", "-K"],
-           queues={"adice": "q_adice", "spectre": "q_rf", "spice": "q_spice", "default": "q1"})
+           queues={"adice": "q_adice", "spectre": "q_rf", "spice": "q_spice", "default": "normal"})
     for args, q in ((["--", "spectre", "x"], "q_rf"), (["--", "adice5", "x"], "q_adice"),
                     (["--profile", "adice", "--", "bash", "-c", "adice5 x"], "q_adice"),
-                    (["--", "bash", "-c", "true"], "q1")):
+                    (["--", "bash", "-c", "true"], "normal")):
         res, out = _run(args, tmp_path, [tmp_path])
         assert (tmp_path / "argv").read_text().split()[1] == q, (args, out)
     assert _run(["--check"], tmp_path, [tmp_path])[1]["ok"]

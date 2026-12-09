@@ -132,8 +132,8 @@ the generic wrapper (`wrap-tool.py [--farm] -- <cmd>`), not MCP.
    the tool environment (e.g. `. /abs/run/setup/env.sh`); else null.
 7. `submit`: null for a stock scheduler. When the site client rejects the built-in blocking
    flags (LSF `bsub -K`, Slurm `sbatch --wait`, SGE `qsub -sync y`), set the site's blocking
-   submit argv, for example `["bsub", "-K", "2", "-q", "{queue}", "-o", "{log}", "-e", "{log}"]`
-   (an RS/LSF variant whose `-K` takes a count). Placeholders: `{queue}` `{log}` `{job_group}`
+   submit argv, for example `["bsub","-K","-q", "{queue}", "-o", "{log}", "-e", "{log}"]`
+   (some LSF front-ends require a count after `-K`). Placeholders: `{queue}` `{log}` `{job_group}`
    `{name}`; the job script is appended.
 8. `wrapper`: `readlink -f "$(command -v wrap-tool)"`. `wrap-tool` is put on PATH by the suite's
    `install.sh`; if it is missing, FAIL and escalate (re-run `install.sh`). Never write a

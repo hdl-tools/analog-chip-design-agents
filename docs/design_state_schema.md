@@ -118,7 +118,7 @@ every orchestrator before any tool run (each agent's `## Compute` section):
     "job_group": null,
     "job_setup": null,                  // shell line run in the job before the tool, e.g. ". /abs/setup/env.sh"
     "submit": null,                     // site blocking-submit argv replacing the built-in flags,
-                                        // e.g. ["bsub","-K","2","-q","{queue}","-o","{log}","-e","{log}"]
+                                        // e.g. ["bsub","-K","-q","{queue}","-o","{log}","-e","{log}"]
     "wrapper": "/abs/path/wrap-tool.py" // resolved `wrap-tool` (install.sh puts it on PATH)
   },
   "max_hygiene_iterations": 3

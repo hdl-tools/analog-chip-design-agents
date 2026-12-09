@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] — chipagents-tsmc180-gaps: ChipAgents install + name collisions
+## [Unreleased] — chipagents-pll-gaps: ChipAgents install + name collisions
 
 ### Changed
 
@@ -47,8 +47,8 @@
 - **`compute` written off-schema (G22).** `compute_discovery` gives the exact object, and
   passes only on `wrap-tool --check` ok plus a probe job with a job id.
 - **Site scheduler flags (G23).** `compute.submit` (argv template) replaces the built-in
-  submit flags, e.g. RS/LSF `bsub -K 2`; `compute.job_setup` runs before the tool in the job;
-  RS `Job ID: <n>` is parsed.
+  submit flags, e.g. LSF `bsub -K`; `compute.job_setup` runs before the tool in the job;
+  `Job ID: <n>`-style submit output is parsed.
 
 ### Added
 
