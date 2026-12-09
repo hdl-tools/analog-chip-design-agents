@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **Closed-loop re-budget and PM evidence are enforced.** `stage-done` now orders the gates
+  by recency: after any re-budget, a new `architecture_signoff` must come before
+  `topology_selection`, and that must come after the latest sign-off before `device_sizing`.
+  `sim_signoff` is refused while any `requires_simulation` figure is null or has
+  `<k>_source: analytic` in `sim.closed_loop`. The circuit-simulation skill now has
+  transistor-level PLL PM recipes (`loop_gain_ac` and `step_fit`). The architecture skill
+  budgets Kvco at each lock point and forbids widening a contract without approval. The
+  pipeline refuses to mark a fix_request `fixed` without the servicer's `stage-done` entries
+  and an independent re-validation, and writes `pipeline.in_flight` before each dispatch.
 - **Renamed agents/skills that collided with `digital-chip-design-agents`.** Hosts that
   link agents by file name and skills by directory name (ChipAgents) silently let one
   suite shadow the other. Renamed `infrastructure-orchestrator` →

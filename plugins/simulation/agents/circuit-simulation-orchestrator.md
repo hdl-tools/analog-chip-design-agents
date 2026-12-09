@@ -93,7 +93,7 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
   one `sim.closed_loop[]` row per (corner, N)
 - PM and every figure in `architecture.loop_budget.requires_simulation` come from simulation (loop-gain AC
   of the transistor-level loop, or a fit to the closed-loop step response) for each (corner, N); a value
-  copied from an analytic budget or from circuit-design is not accepted, and `pm_deg: null` fails sign-off
+  copied from an analytic budget or from circuit-design is not accepted; write `pm_deg_source` (`loop_gain_ac` | `step_fit`, see the skill). `stage-done` refuses `sim_signoff` on a null or `analytic` figure
 - When the measured Kvco/Icp leave `architecture.loop_budget.contract`, open the fix_request with
   `route_to: analog-architecture` instead of circuit-design
 - All specs pass with `constraints.parasitic_margin` applied in the testbench

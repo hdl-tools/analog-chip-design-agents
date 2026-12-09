@@ -13,7 +13,10 @@ records sha256 of --produced files under artifacts{}, and checks every --used fi
 artifacts{}: a file edited after it was recorded fails with exit 3 and nothing is written,
 so a stage never consumes or signs off a netlist other than the one it budgeted/verified.
 `architecture_signoff --decision proceed` on a closed-loop design also needs loop_budget.contract,
-requires_simulation and t_slew_s < closed_loop.lock_time_max_s (exit 3 otherwise).
+requires_simulation and t_slew_s < closed_loop.lock_time_max_s (exit 3 otherwise). Ordering:
+a re-budget needs a new architecture_signoff before topology_selection, which in turn must follow
+the latest sign-off before device_sizing; sim_signoff needs every requires_simulation figure
+non-null (and not `<k>_source: analytic`) in each sim.closed_loop row.
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 """
 import argparse, datetime, hashlib, importlib.util, json, os, sys
@@ -57,13 +60,33 @@ def get(d, path):
     return d
 
 
+BUDGET = ("signal_chain_budgeting", "topology_partitioning")
+
+
+def last(hist, stages):
+    """Index of the latest proceed entry for any of stages, else -1."""
+    return max((i for i, h in enumerate(hist) if h.get("stage") in stages
+                and h.get("decision") == "proceed"), default=-1)
+
+
 def gate(state, stage, decision):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
-    if stage == "device_sizing" and not any(h.get("stage") == "topology_selection" and
-                                            h.get("decision") == "proceed" for h in state.get("history") or []):
-        return ["topology_selection not recorded: record it (gated) before device_sizing"]
+    hist = state.get("history") or []
+    if stage == "device_sizing" and last(hist, ("topology_selection",)) <= last(hist, ("architecture_signoff",)):
+        return ["topology_selection not recorded after the latest architecture_signoff: "
+                "record it (gated) before device_sizing"]
+    if stage == "topology_selection" and last(hist, ("architecture_signoff",)) < last(hist, BUDGET):
+        return ["architecture re-budgeted after its last architecture_signoff: "
+                "re-run architecture_signoff before topology_selection"]
+    if stage == "sim_signoff":
+        rows = get(state, "sim.closed_loop")
+        req = get(state, "architecture.loop_budget.requires_simulation") or []
+        if req and not rows:
+            return ["sim.closed_loop rows missing: requires_simulation figures need simulated values"]
+        return [f"sim.closed_loop row {i}: {k} not simulated" for i, r in enumerate(rows or [])
+                for k in req if r.get(k) is None or r.get(k + "_source") == "analytic"]
     if stage not in ("architecture_signoff", "topology_selection"):
         return []
     if not (get(state, "constraints.closed_loop") or get(state, "architecture.loop_budget")):

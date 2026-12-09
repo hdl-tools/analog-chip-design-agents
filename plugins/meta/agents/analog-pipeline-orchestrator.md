@@ -69,7 +69,14 @@ plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-de
    `history[]` entry from that agent with a non-null `memory_record` (written by `stage-done`).
    Missing entries: re-dispatch it once to record them; then escalate. Also run
    `stage-done --verify` on the netlists named in the fix_request before re-validation; a stale
-   file means the servicer's change was not applied or not recorded.
+   file means the servicer's change was not applied or not recorded. Never move a fix_request to
+   `fixed` on a servicer that recorded no `stage-done` entries in this dispatch, and never skip
+   re-validation because the servicer measured its own result: the producer re-validates.
+4. **In flight** — before each servicer dispatch, write `pipeline.in_flight = {fix_request, servicer,
+   approval_decision, candidate_files, started_at}`; clear it after re-validation. A resumed
+   session reads it first instead of inferring the candidate from file times. If the servicer
+   implements only part of an approved decision, it must say which part and why in its summary,
+   and you record that in the fix_request history.
 
 ## Compute
 

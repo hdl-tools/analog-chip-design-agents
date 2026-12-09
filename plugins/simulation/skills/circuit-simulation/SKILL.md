@@ -166,7 +166,11 @@ analog-pipeline-orchestrator.
 2. Re-run AC/tran/noise `.measure` at every corner; collect the worst case per spec.
 3. Flag the limiting corner for each spec (e.g. PM worst at SS/125C/Vmin).
 4. A spec failing at any corner that the testbench cannot fix is a **`spec_violation`** → open a `fix_request`.
-5. Closed-loop blocks: run the closed-loop transient + PM check for every N in `constraints.closed_loop.n_values` × every corner at transistor level and write one `sim.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`.
+5. Closed-loop blocks: run the closed-loop transient + PM check for every N in `constraints.closed_loop.n_values` × every corner at transistor level and write one `sim.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`.
+   PM at transistor level, one of (set `pm_deg_source` to the method; `analytic` is refused by `stage-done sim_signoff`):
+   - `loop_gain_ac`: lock first (transient to steady state, save the op point / vtune), then break the loop at the VCO control node with a large L (1 kH) feed / large C (1 F) AC-inject pair, replace PFD+CP by its small-signal gain `Icp/2π` (a VCCS on the phase-error node, since the PFD is not linearisable by AC), keep the transistor-level VCO (Kvco from the op point), loop filter and divider-as-1/N; PM = 180° + ∠L at |L| = 1.
+   - `step_fit`: from the lock transient, apply a small reference phase or frequency step after lock, fit the vtune response to a 2nd-order step (overshoot Mp → ζ = −ln Mp/√(π²+ln²Mp)), PM ≈ atan(2ζ/√(√(1+4ζ⁴)−2ζ²)).
+   A loop-model PM fed with measured Kvco/Icp is `analytic`.
 6. Submit corners as batched jobs (see the orchestrator's §Compute), one job per corner group or a job array.
 
 ### QoR Metrics to Evaluate

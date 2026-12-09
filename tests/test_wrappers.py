@@ -262,6 +262,36 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     assert res.returncode == 3 and "topology_selection" in out["unmet_signoff"][0], out
 
 
+def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    lb = {"t_slew_s": 1e-6, "contract": {"kvco": [1, 2]}, "requires_simulation": ["pm_deg"]}
+    st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+
+    def sd(agent, stage):
+        return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed"], tmp_path, mem)[0].returncode
+    arch, cd = "analog-architecture-orchestrator", "circuit-design-orchestrator"
+    assert sd(arch, "architecture_signoff") == 0
+    assert sd(cd, "topology_selection") == 0
+    assert sd(cd, "device_sizing") == 0
+    assert sd(arch, "signal_chain_budgeting") == 0
+    assert sd(cd, "topology_selection") == 3
+    assert sd(arch, "architecture_signoff") == 0
+    assert sd(cd, "device_sizing") == 3
+    assert sd(cd, "topology_selection") == 0
+    assert sd(cd, "device_sizing") == 0
+    sim = "circuit-simulation-orchestrator"
+    assert sd(sim, "sim_signoff") == 3
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["sim"] = {"closed_loop": [{"pm_deg": 50, "pm_deg_source": "analytic"}]}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert sd(sim, "sim_signoff") == 3
+    st["sim"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert sd(sim, "sim_signoff") == 0
+
+
 def test_agents_never_use_repo_relative_wrapper_path():
     bad = [a.name for a in REPO.glob("plugins/*/agents/*.md")
            if "plugins/infrastructure/tools/wrap-tool.py" in a.read_text()]
