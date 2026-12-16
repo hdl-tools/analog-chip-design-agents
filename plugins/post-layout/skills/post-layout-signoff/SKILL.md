@@ -109,6 +109,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 1. Compare each post-layout spec against `constraints.specs` (the same gates circuit-simulation used); a miss at any corner is a post-layout `spec_violation`.
 2. Attribute each miss to its parasitic cause (added C on a high-Z node, coupling, R on a bias line) to choose the fix route; start from extraction's advisory `pex.degradation.worst_nodes`. This stage, not extraction, decides whether a degradation is a spec violation.
 3. Decide the route: parasitic-reduction faults → custom-layout; fundamental margin loss → circuit-design.
+4. On a trimmable design, before declaring a miss, search the trim codes on the extracted netlist per corner (the pre-layout codes are only the start point); record the chosen code per corner. Only a miss at the best code is a failure.
 
 ### QoR Metrics to Evaluate
 - Every spec passes at every corner on the extracted netlist

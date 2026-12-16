@@ -213,7 +213,8 @@ Matching, dummy, guard-ring and shielding rules below apply equally to scripted 
 | Substrate | one region / isolated well per `constraints.ground_domains` entry |
 
 ### Domain Rules
-1. Run an in-tool geometry/DRC pre-check (Magic/KLayout, or the site's batch DRC per the physical-verification skill when the PDK ships only proprietary decks) and resolve obvious violations before handing to physical-verification.
+1. Run only an in-tool geometry pre-check (Magic/KLayout quick DRC) and resolve obvious violations. Sign-off DRC, LVS and PEX are never run here: the pipeline dispatches the physical-verification and parasitic-extraction orchestrators for them.
+1a. Before hand-off, check that the layout's top-level pin list equals the `.SUBCKT` pin list of `circuit.lvs_netlist` (including trim/test pins); a missing pin is fixed here, not dropped from the CDL.
 2. Confirm matching, symmetry, shielding, density, and antenna readiness against the QoR gates. Fill `matching_sigma_pct` and `density_pct`, and list per matched group whether dummies, guard rings and shields are present; a null metric needs a reason in `notes`.
 3. Hand off the GDS + device-matching report to physical-verification (DRC/LVS) and extraction. The LVS source is circuit-design's deck-aware LVS/CDL export (`circuit.lvs_netlist`), unmodified; never rewrite device names, R/C cards, bulk nets, or values (in particular never take C values from the layout's own extraction — that makes LVS circular).
 

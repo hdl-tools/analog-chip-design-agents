@@ -136,6 +136,8 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 5. Sanitise names the target simulator rejects (characters such as `/ : # [ ] .` or a leading digit in extractor-generated instance names, e.g. coupling-capacitor instances) with a scripted, reversible rename; write the map to `pex.name_map`. Rename instances only, never the pin/net names the testbench probes.
 6. Reference the extracted netlist from the testbench with the simulator's include mechanism; do not paste it inline.
 7. Smoke-test the netlist with one short simulation (parse + operating point) before `pex_signoff`.
+8. Report back-annotation coverage = signal nets with parasitics / signal nets in the LVS netlist, as `pex.annotation_coverage_pct` with the missing nets listed. Never hand-edit SPEF/DSPF (including its NAME_MAP) to make it load; regenerate it from the extractor.
+9. Find the site flow generically: ask the infrastructure stage / site recipe for the PDK's LVS-to-extraction runset and the extractor wrapper; if none exists, escalate (`constraint_gap`) instead of improvising one.
 
 ### QoR Metrics to Evaluate
 - PEX netlist assembles and name-maps to the schematic
@@ -160,7 +162,7 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 ### Sign-off Pass Criteria (all must pass)
 | Check | Criterion |
 |-------|-----------|
-| Coverage | 100% of routed nets extracted |
+| Coverage | 100% of routed nets extracted and 100% of signal nets back-annotated (`pex.annotation_coverage_pct`); below 100% fails sign-off |
 | R/C accuracy | within tolerance vs golden (where available) |
 | Coupling | complete for every listed sensitive net |
 | Netlist | assembles, name-maps, simulatable within budget |

@@ -18,6 +18,8 @@ a re-budget needs a new architecture_signoff before topology_selection, which in
 the latest sign-off before device_sizing; sim_signoff needs every requires_simulation figure
 non-null (and not `<k>_source: analytic`) in each sim.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
+pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
+pending_approval is null (service it, or escalate).
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 """
 import argparse, datetime, hashlib, importlib.util, json, os, sys
@@ -96,6 +98,10 @@ def gate(state, stage, decision, metrics=None):
     if stage == "topology_selection" and last(hist, ("architecture_signoff",)) < last(hist, BUDGET):
         return ["architecture re-budgeted after its last architecture_signoff: "
                 "re-run architecture_signoff before topology_selection"]
+    if stage == "pipeline_complete" and not state.get("pending_approval"):
+        return [f"fix_request {f.get('id')} is {f.get('status')}: service and verify it, or escalate via "
+                "pending_approval, before pipeline_complete" for f in state.get("fix_requests") or []
+                if f.get("status") in ("open", "claimed", "fixed")]
     if stage == "sim_signoff":
         rows = get(state, "sim.closed_loop")
         req = get(state, "architecture.loop_budget.requires_simulation") or []

@@ -170,6 +170,14 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
    taken from a device-mapping file (simulation model → deck device name + card format) kept
    next to the netlist. R/C values come from the sized schematic, never from the deck's or
    the layout's extraction. Record the path in `circuit.lvs_netlist`.
+7. CDL rules: no `params:` (or any parameter list) on the `.SUBCKT` line — LVS tools read
+   extra tokens as pins ("wrong pin count"); write fixed values on the device cards. Device
+   model names are the deck's extracted names, not the simulator's: read them from
+   `pdk.lvs_device_map` (simulation model → deck device name, e.g. `nmos_sim → N`), which
+   circuit-design records from the deck's device statements on first use. The `.SUBCKT` pin
+   list must contain every top-level port, including trim/test pins.
+8. A defect in a netlist generator/exporter script is a circuit-design fault: fix the generator
+   here; no other agent patches it.
 
 ### QoR Metrics to Evaluate
 - Netlist exports without unresolved symbols/models

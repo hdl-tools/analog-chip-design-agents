@@ -262,6 +262,19 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     assert res.returncode == 3 and "topology_selection" in out["unmet_signoff"][0], out
 
 
+def test_stage_done_pipeline_complete_needs_serviced_fix_requests(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    st = {"fix_requests": [{"id": "fr-1", "status": "open"}], "pending_approval": None}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", "analog-pipeline-orchestrator", "--stage", "pipeline_complete", "--decision", "proceed"]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert res.returncode == 3 and "fr-1" in out["unmet_signoff"][0], out
+    st["pending_approval"] = {"type": "escalation"}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
 def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     mem = tmp_path / "mem"
     mem.mkdir()
