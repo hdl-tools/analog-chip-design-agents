@@ -262,6 +262,19 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     assert res.returncode == 3 and "topology_selection" in out["unmet_signoff"][0], out
 
 
+def test_stage_done_pipeline_complete_needs_serviced_fix_requests(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    st = {"fix_requests": [{"id": "fr-1", "status": "open"}], "pending_approval": None}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", "analog-pipeline-orchestrator", "--stage", "pipeline_complete", "--decision", "proceed"]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert res.returncode == 3 and "fr-1" in out["unmet_signoff"][0], out
+    st["pending_approval"] = {"type": "escalation"}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
 def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     mem = tmp_path / "mem"
     mem.mkdir()
@@ -269,8 +282,11 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
 
-    def sd(agent, stage):
-        return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed"], tmp_path, mem)[0].returncode
+    def sd(agent, stage, *extra):
+        if stage == "device_sizing" and not extra:
+            extra = ("--metrics", '{"kvco": [1.2, 1.8]}')
+        return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed", *extra],
+                           tmp_path, mem)[0].returncode
     arch, cd = "analog-architecture-orchestrator", "circuit-design-orchestrator"
     assert sd(arch, "architecture_signoff") == 0
     assert sd(cd, "topology_selection") == 0
@@ -280,6 +296,8 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     assert sd(arch, "architecture_signoff") == 0
     assert sd(cd, "device_sizing") == 3
     assert sd(cd, "topology_selection") == 0
+    assert sd(cd, "device_sizing", "--metrics", "{}") == 3
+    assert sd(cd, "device_sizing", "--metrics", '{"kvco": [1.5, 2.5]}') == 3
     assert sd(cd, "device_sizing") == 0
     sim = "circuit-simulation-orchestrator"
     assert sd(sim, "sim_signoff") == 3

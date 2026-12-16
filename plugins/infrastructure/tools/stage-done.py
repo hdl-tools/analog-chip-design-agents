@@ -16,7 +16,10 @@ so a stage never consumes or signs off a netlist other than the one it budgeted/
 requires_simulation and t_slew_s < closed_loop.lock_time_max_s (exit 3 otherwise). Ordering:
 a re-budget needs a new architecture_signoff before topology_selection, which in turn must follow
 the latest sign-off before device_sizing; sim_signoff needs every requires_simulation figure
-non-null (and not `<k>_source: analytic`) in each sim.closed_loop row.
+non-null (and not `<k>_source: analytic`) in each sim.closed_loop row. device_sizing and design_review
+proceed need --metrics reporting every loop_budget.contract key inside its range.
+pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
+pending_approval is null (service it, or escalate).
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 """
 import argparse, datetime, hashlib, importlib.util, json, os, sys
@@ -69,7 +72,20 @@ def last(hist, stages):
                 and h.get("decision") == "proceed"), default=-1)
 
 
-def gate(state, stage, decision):
+def out_of_contract(contract, metrics):
+    """Contract keys not reported in metrics, or reported (scalar or [lo, hi]) outside [min, max]."""
+    bad = []
+    for k, (lo, hi) in (contract or {}).items():
+        v = metrics.get(k)
+        vals = v if isinstance(v, list) else [v]
+        if v is None or not all(isinstance(x, (int, float)) for x in vals):
+            bad.append(f"--metrics {k} not reported: measure it at every lock point")
+        elif min(vals) < lo or max(vals) > hi:
+            bad.append(f"{k} {vals} outside contract [{lo:g}, {hi:g}]: re-size, or escalate for a re-budget")
+    return bad
+
+
+def gate(state, stage, decision, metrics=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
@@ -77,9 +93,15 @@ def gate(state, stage, decision):
     if stage == "device_sizing" and last(hist, ("topology_selection",)) <= last(hist, ("architecture_signoff",)):
         return ["topology_selection not recorded after the latest architecture_signoff: "
                 "record it (gated) before device_sizing"]
+    if stage in ("device_sizing", "design_review"):
+        return out_of_contract(get(state, "architecture.loop_budget.contract"), metrics or {})
     if stage == "topology_selection" and last(hist, ("architecture_signoff",)) < last(hist, BUDGET):
         return ["architecture re-budgeted after its last architecture_signoff: "
                 "re-run architecture_signoff before topology_selection"]
+    if stage == "pipeline_complete" and not state.get("pending_approval"):
+        return [f"fix_request {f.get('id')} is {f.get('status')}: service and verify it, or escalate via "
+                "pending_approval, before pipeline_complete" for f in state.get("fix_requests") or []
+                if f.get("status") in ("open", "claimed", "fixed")]
     if stage == "sim_signoff":
         rows = get(state, "sim.closed_loop")
         req = get(state, "architecture.loop_budget.requires_simulation") or []
@@ -163,7 +185,7 @@ def main():
                           "hint": "reconcile: re-run the stage that owns the file, or re-record it "
                                   "with --produced before consuming it"}, indent=2))
         return 3
-    unmet = gate(state, a.stage, a.decision)
+    unmet = gate(state, a.stage, a.decision, json.loads(a.metrics) if a.metrics else {})
     if unmet:
         print(json.dumps({"ok": False, "unmet_signoff": unmet}, indent=2))
         return 3

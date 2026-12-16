@@ -51,6 +51,8 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+  `device_sizing`/`design_review` proceed must pass `--metrics` with every `architecture.loop_budget.contract`
+  key as measured `[min, max]` over the lock points; an out-of-contract exit 3 means re-size or escalate, never widen.
 - Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
   from outside the run directory unless SPEC.md or the user names it; then record it in
   `provenance.external_sources` as `{path, reason}`.

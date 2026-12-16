@@ -21,8 +21,20 @@
   `pipeline-orchestration` → `analog-*`. CI now checks name = file/dir name and rejects
   names used by the digital suite.
 
+### Fixed (PLL run, G44-G55)
+
+- **Measurable figures only (G44).** Architecture lists a `requires_simulation` figure only if every checking stage can measure it; forced-input figures (VCO range needs a vctl sweep) name a recipe or are marked `pre_layout_only`.
+- **LVS-clean CDL (G48, G50).** Circuit-design writes no `params:` on `.SUBCKT`, uses deck device names from `pdk.lvs_device_map`, and keeps every port (trim/test pins). Generator defects route to circuit-design.
+- **Pipeline cannot exit with open work (G49).** `stage-done --stage pipeline_complete` is refused while a fix_request is open/claimed/fixed and nothing is escalated.
+- **Verified means signed off (G51).** Verifying a fix_request re-runs the owning stage's sign-off so its `signoff` flag is recomputed.
+- **PEX coverage gate (G52).** Sign-off needs 100% signal-net back-annotation (`pex.annotation_coverage_pct`); hand-editing SPEF is forbidden; missing site flow escalates.
+- **Downstream invalidation (G53).** A post-layout netlist change re-runs layout → PV → PEX → post-layout without a second approval.
+- **Layout stays pre-DRC (G54).** Custom-layout runs only a quick geometry check and a CDL/layout pin-list check; DRC/LVS/PEX belong to the PV/PEX orchestrators.
+- **Post-PEX re-trim (G55).** Post-layout sign-off searches trim codes on the extracted netlist per corner before declaring a miss.
+
 ### Fixed (r2 dispatch 1, G21-G23)
 
+- **Contract gate on sizing (R3 Kvco violation).** `stage-done` refuses `device_sizing`/`design_review --decision proceed` unless `--metrics` reports every `architecture.loop_budget.contract` key within its range, so an out-of-contract Kvco can no longer pass silently.
 - **Architecture sign-off gate (G33).** The architecture agent's sign-off list now requires `loop_budget.contract`, `requires_simulation` and an acquisition slew `t_slew_s` within the lock time. `stage-done` refuses `architecture_signoff --decision proceed` on a closed-loop design until they hold.
 - **Queues keyed by tool name (G32).** `wrap-tool` looks a queue up by `--class`, then the profile/tool name and its `extends` chain (`adice5` → `adice`), then the class, then `default`. adice and spectre share class `spice` but need different site queues.
 - **`stage-done` records each stage (G13, G25, G29).** It is a new tool linked next to `wrap-tool`. One call per stage does three things:
