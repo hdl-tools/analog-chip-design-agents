@@ -48,11 +48,16 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   in a parent directory, or set `DESIGN_STATE`):
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+  Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
 - Record each stage as it completes with `stage-done --agent reliability-orchestrator --domain reliability --stage <stage>
-  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+  A `*_signoff` proceed (all but architecture_signoff) must pass `--evidence` with the wrap-tool
+  `summary_json` of every run it rests on; stage-done re-parses each log and refuses a FAIL, a
+  missing log, or a `--metrics` value that disagrees with what the run measured. Never sign off
+  on a figure no recorded run produced; `failure_class` sets `retry_strategy` (do not pass `--retry`).
 - Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
   from outside the run directory unless SPEC.md or the user names it; then record it in
   `provenance.external_sources` as `{path, reason}`.

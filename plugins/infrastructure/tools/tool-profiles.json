@@ -1,5 +1,5 @@
 {
-  "_doc": "Parser profiles for wrap-tool.sh. Keys are lower-cased tool basenames or explicit --profile names. Fields (all optional): extends, class (farm queue key), errors/warnings (per-line regex), nonconv (full-text regex: summary.convergence=false and FAIL), measures (regex, groups name,value), ints {key: regex group 1, last match}, bools {key: full-text regex}, fail_if_true/fail_if_false [bool keys], fail_if_nonzero/warn_if_zero/require [int keys], counts_from {error_count|warning_count: int key}, arg_profiles {arg: profile} (switch profile when that argument is present). Merge a site file over this one with WRAP_TOOL_PROFILES=<path>.",
+  "_doc": "Parser profiles for wrap-tool.sh. Keys are lower-cased tool basenames or explicit --profile names. Fields (all optional): extends, class (farm queue key), errors/warnings (per-line regex), nonconv (full-text regex: summary.convergence=false and FAIL), measures (regex, groups name,value), ints {key: regex group 1, last match}, bools {key: full-text regex}, fail_if_true/fail_if_false [bool keys], fail_if_nonzero/warn_if_zero/fail_if_zero/require [int keys], counts_from {error_count|warning_count: int key}, arg_profiles {arg: profile} (switch profile when that argument is present). Merge a site file over this one with WRAP_TOOL_PROFILES=<path>.",
   "generic": {
     "class": "default",
     "errors": "^\\s*(ERROR|FATAL)\\b|\\bError:",
@@ -9,7 +9,7 @@
     "class": "spice",
     "errors": "(?i)\\b(error|fatal|aborted)\\b",
     "warnings": "(?i)\\bwarning\\b",
-    "measures": "(?m)^\\s*([A-Za-z_]\\w*)\\s*=\\s*([-+]?\\d[\\d.]*(?:[eE][-+]?\\d+)?)\\s*$"
+    "measures": "(?m)^\\s*([A-Za-z_]\\w*)\\s*=\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)\\s*$"
   },
   "ngspice": {"extends": "spice", "nonconv": "(?i)(no convergence|singular matrix|iteration limit)"},
   "xyce": {"extends": "spice", "nonconv": "(?i)(time step too small|failed to converge|solver failure)"},
@@ -40,7 +40,7 @@
     "bools": {"lvs_incorrect": "\\bINCORRECT\\b"},
     "fail_if_true": ["lvs_incorrect"],
     "fail_if_nonzero": ["results"],
-    "warn_if_zero": ["rulechecks_executed"],
+    "fail_if_zero": ["rulechecks_executed"],
     "arg_profiles": {"-lvs": "calibre-lvs", "-xrc": "calibre-pex", "-pex": "calibre-pex"}
   },
   "calibre-lvs": {
@@ -54,5 +54,19 @@
   "starrc": {"extends": "starxtract"},
   "quantus": {"extends": "starxtract"},
   "qrc": {"extends": "starxtract"},
-  "virtuoso": {"extends": "generic", "class": "layout"}
+  "virtuoso": {"extends": "generic", "class": "layout"},
+  "klayout": {
+    "extends": "generic",
+    "class": "pv",
+    "bools": {"lvs_mismatch": "(?i)netlists?\\s+(?:don'?t|do\\s+not|does\\s+not)\\s+match"},
+    "ints": {"violations": "(?i)(\\d+)\\s+(?:DRC\\s+)?violations?"},
+    "fail_if_true": ["lvs_mismatch"],
+    "fail_if_nonzero": ["violations"]
+  },
+  "magic": {
+    "extends": "generic",
+    "class": "pv",
+    "ints": {"drc_violations": "(?i)total\\s+DRC\\s+errors?(?:\\s+found)?\\s*[:=]\\s*(\\d+)"},
+    "fail_if_nonzero": ["drc_violations"]
+  }
 }

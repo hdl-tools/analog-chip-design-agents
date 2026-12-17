@@ -72,7 +72,8 @@ def test_spectre_profile(tmp_path):
 def test_calibre_drc_and_lvs(tmp_path):
     _exe(tmp_path, "calibre", 'echo "--- TOTAL RULECHECKS EXECUTED = 0"\necho "--- TOTAL RESULTS GENERATED = 0 (0)"\n')
     _, out = _run(["--", "calibre", "-drc", "-hier", "r.tvf"], tmp_path, [tmp_path])
-    assert out["status"] == "WARN" and out["summary"]["rulechecks_executed"] == 0, out
+    # zero rulechecks executed means the deck never ran: a tool_error, never a clean DRC
+    assert out["status"] == "FAIL" and out["summary"]["rulechecks_executed"] == 0, out
     _exe(tmp_path, "calibre", 'echo "--- TOTAL RULECHECKS EXECUTED = 40"\necho "--- TOTAL RESULTS GENERATED = 3 (5)"\n')
     _, out = _run(["--", "calibre", "-drc", "-hier", "r.tvf"], tmp_path, [tmp_path])
     assert out["status"] == "FAIL" and out["summary"]["results"] == 3, out
@@ -206,9 +207,21 @@ def test_queue_by_tool_name_before_class(tmp_path):
 
 
 def _stage_done(args, cwd, mem):
+    if "--confidence" not in args and "--verify" not in args:
+        args = [*args, "--confidence", "high"]
     res = subprocess.run([sys.executable, str(TOOLS / "stage-done.py"), *args, "--memory-root", str(mem)],
                          cwd=cwd, capture_output=True, text=True, timeout=60)
     return res, json.loads(res.stdout)
+
+
+def _evidence(d: Path, measures: str = "pm_deg = 55", tool: str = "ngspice") -> Path:
+    """A real wrap-tool run of a fake simulator: returns its summary_json path."""
+    bindir = d / "fakebin"
+    bindir.mkdir(exist_ok=True)
+    _exe(bindir, tool, f'echo "{measures}"\n')
+    res, out = _run(["--", tool, "tb.cir"], d, [bindir])
+    assert res.returncode == 0 and out["status"] == "PASS", out
+    return Path(out["summary_json"])
 
 
 def test_stage_done_history_memory_and_provenance(tmp_path):
@@ -304,10 +317,12 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     st = json.loads((tmp_path / "design_state.json").read_text())
     st["sim"] = {"closed_loop": [{"pm_deg": 50, "pm_deg_source": "analytic"}]}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
-    assert sd(sim, "sim_signoff") == 3
+    ev = str(_evidence(tmp_path))
+    assert sd(sim, "sim_signoff", "--evidence", ev) == 3
     st["sim"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
     (tmp_path / "design_state.json").write_text(json.dumps(st))
-    assert sd(sim, "sim_signoff") == 0
+    assert sd(sim, "sim_signoff") == 3  # no evidence
+    assert sd(sim, "sim_signoff", "--evidence", ev) == 0
 
 
 def test_agents_never_use_repo_relative_wrapper_path():

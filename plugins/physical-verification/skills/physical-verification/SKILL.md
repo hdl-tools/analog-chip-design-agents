@@ -181,7 +181,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ### Domain Rules
 1. Confirm DRC, LVS, antenna, ERC, and density all pass (or carry only documented waivers).
 2. Mark the layout physically clean and hand off to extraction.
-3. Close any serviced `fix_request` re-validations as PASS.
+3. Report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - DRC fail → `fix_request` (`failure_class: drc_lvs`) → custom-layout

@@ -30,7 +30,7 @@ def test_example_design_reaches_signoff(run_pipeline, design):
     # No open/claimed work left; the resolved entry is archived.
     assert all(f["status"] not in ("open", "claimed") for f in final.get("fix_requests", []))
     assert len(final.get("archive_fix_requests", [])) == 1
-    assert final["archive_fix_requests"][0]["status"] == "fixed"
+    assert final["archive_fix_requests"][0]["status"] == "verified"
     assert final["pending_approval"] is None
     assert final["pipeline_session_id"] is None
 
@@ -75,8 +75,8 @@ def test_checkpoint_gate_blocks_until_approved(run_pipeline):
     pa = result["state"]["pending_approval"]
     assert pa["type"] == "checkpoint"
     assert pa["stage"] == "tapeout_signoff"
-    # The fix itself succeeded before the gate halted sign-off.
-    assert result["state"]["fix_requests"][0]["status"] == "fixed"
+    # The fix itself succeeded (and was re-validated) before the gate halted sign-off.
+    assert result["state"]["fix_requests"][0]["status"] == "verified"
 
 
 def test_intake_halts_on_preexisting_pending_approval(run_pipeline):

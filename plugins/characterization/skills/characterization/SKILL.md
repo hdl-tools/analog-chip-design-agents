@@ -270,7 +270,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 ### Domain Rules
 1. Confirm completeness, accuracy, coverage, and monotonicity all pass.
 2. Mark the macro characterized and publish the `.lib` + behavioral models for integration.
-3. Close any serviced re-validation as PASS.
+3. Report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Validation fail after the retry cap → escalate to the user with the failing

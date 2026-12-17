@@ -249,7 +249,7 @@ via this orchestrator.
 1. Confirm spec compliance, stability, convergence, and passive validity all pass.
 2. Mark the block signed off and publish the RF spec-compliance table + Touchstone/HB/Pnoise
    reports.
-3. Close any serviced re-validation (after a circuit-design rework or em-modeling re-solve) as PASS.
+3. After a circuit-design rework or em-modeling re-solve, report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Handling
 - Spec/stability fail after the stage-local retry cap → open a cross-domain `fix_request`

@@ -203,7 +203,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 ### Domain Rules
 1. Confirm EM, IR, ESD, latch-up, and aging all pass (or carry only documented waivers).
 2. Mark the block reliability-clean and hand off to characterization / tape-out.
-3. Close any serviced `fix_request` re-validations as PASS.
+3. Report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - EM / IR fail → `fix_request` (`failure_class: drc_lvs`) → custom-layout (widen / strap)

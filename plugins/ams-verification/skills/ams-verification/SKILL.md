@@ -190,7 +190,7 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 ### Domain Rules
 1. Confirm coverage, RNM agreement, and regression all pass with no open mismatch.
 2. Confirm connect-module coverage is complete and the co-sim is time-synchronised.
-3. Record results in `design_state.ams`; close any serviced `fix_request` re-validations as PASS.
+3. Record results in `design_state.ams`; report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Cosim/RNM functional mismatch → open `fix_request` (`failure_class: functional`) → behavioral-modeling or circuit-design

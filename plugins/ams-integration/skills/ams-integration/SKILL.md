@@ -227,8 +227,8 @@ behavioral-modeling for a connect-module/RNM fault).
 1. Confirm every sign-off check above passes with no open `fix_request` against the top.
 2. This is a **human-approval checkpoint** (`integration_signoff`) — the natural tape-out-level
    gate for the assembled chip. Do not set `signoff=true` until approved when configured.
-3. Record results in `design_state.ams_integration`; close any serviced `fix_request`
-   re-validations as PASS.
+3. Record results in `design_state.ams_integration`; report
+   each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Top-LVS / connectivity fault → `fix_request` (`connectivity`) → custom-layout

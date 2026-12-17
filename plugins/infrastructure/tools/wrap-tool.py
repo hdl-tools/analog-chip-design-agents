@@ -18,8 +18,11 @@ then profile class (spice), then default; lint ({".ext": [argv with {file}]}: ev
 extension, also inside a quoted `bash -c` string, is linted locally first; a non-zero linter exit
 prints status LINT_FAIL, exit code 4, and nothing is submitted). The job runs in the current directory and must
 see it (shared filesystem). Exit code = tool exit code; 1 = tool not found (local);
-125 = submit failed and local runs are not allowed. Logs go to --log-dir, $WRAP_LOG_DIR or
-./wrap-logs; `job` in the JSON is one `jobs[]` ledger entry.
+2 = wrap-tool internal error; 125 = the job never started and local runs are not allowed (a job
+that ran and failed keeps its own exit code and is never re-run locally). Logs go to --log-dir,
+$WRAP_LOG_DIR or ./wrap-logs; the JSON summary is also written next to the log
+(`summary_json`: pass it to `stage-done --evidence`); `job` in the JSON is one `jobs[]` ledger
+entry. A FAIL status with exit code 0 is still a failure: read `status`, not only `$?`.
 """
 import argparse, datetime, json, os, re, shlex, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -58,11 +61,33 @@ def state_path():
     return Path("design_state.json")
 
 
-def load_state():
+class StateError(Exception):
+    """design_state.json exists but is not a JSON object."""
+
+
+def load_state(strict=False):
+    """The design state, or {} when there is none. A file that exists but does not parse is
+    {} for read-only callers and a StateError when strict (a writer must never replace it)."""
+    p = state_path()
     try:
-        return json.load(open(state_path()))
-    except (OSError, ValueError):
+        text = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
+    except OSError as e:
+        if strict:
+            raise StateError(f"{p}: cannot read: {e}") from e
+        return {}
+    try:
+        state = json.loads(text)
+    except ValueError as e:
+        if strict:
+            raise StateError(f"{p}: not valid JSON ({e}); repair it, never overwrite it") from e
+        return {}
+    if not isinstance(state, dict):
+        if strict:
+            raise StateError(f"{p}: top level must be a JSON object")
+        return {}
+    return state
 
 
 def compute_cfg():
@@ -116,16 +141,26 @@ def check(state, profiles):
 def lint(c, cmd):
     """Run compute.lint on file arguments; return the failing (file, output) pairs."""
     rules = c.get("lint") or {}
+    if not rules:
+        return []
     files = []
     for arg in cmd:
-        for tok in shlex.split(arg) if " " in arg else [arg]:
+        try:
+            toks = shlex.split(arg) if " " in arg else [arg]
+        except ValueError:
+            toks = arg.split()
+        for tok in toks:
             tok = tok.rstrip(";")
             if Path(tok).suffix in rules and Path(tok).is_file() and tok not in files:
                 files.append(tok)
     bad = []
     for f in files:
         argv = [x.replace("{file}", f) for x in rules[Path(f).suffix]]
-        p = subprocess.run(argv, capture_output=True, text=True)
+        try:
+            p = subprocess.run(argv, capture_output=True, text=True)
+        except OSError as e:
+            bad.append((f, [f"linter {argv[0]} could not run: {e}"]))
+            continue
         if p.returncode:
             bad.append((f, (p.stdout + p.stderr).strip().splitlines()[-10:]))
     return bad
@@ -167,10 +202,13 @@ def run_farm(cmd, log, keys, stage):
     c = compute_cfg()
     required, fallback = bool(c.get("required")), bool(c.get("local_fallback"))
     script = log[:-4] + ".job.sh"
+    marker = Path(log + ".rc")  # written by the job itself: proof that the tool ran
+    marker.unlink(missing_ok=True)
     setup = (c.get("job_setup") or "").strip()
     Path(script).write_text("#!/usr/bin/env bash\n"
                             f"cd {shlex.quote(os.getcwd())}\n" + (setup + "\n" if setup else "")
-                            + f"{shlex.join(cmd)} >{shlex.quote(log)} 2>&1\n")
+                            + f"{shlex.join(cmd)} >{shlex.quote(log)} 2>&1\n"
+                            + f"rc=$?; echo $rc >{shlex.quote(str(marker))}; exit $rc\n")
     os.chmod(script, 0o755)
     sub, queue = submit_cmd(c, keys, script, log)
     submitted = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -185,11 +223,21 @@ def run_farm(cmd, log, keys, stage):
     else:
         rc, out = 127, f"submit command not found: {sub[0]}"
     Path(log + ".submit").write_text(out)
+    ran = marker.is_file()
+    if ran:
+        # The job ran: its own exit code wins over the submit client's (bsub -K / sbatch
+        # --wait return the job's code, a site wrapper may not). Never re-run it locally.
+        try:
+            rc = int(marker.read_text().strip())
+        except ValueError:
+            pass
     state = "done" if rc == 0 else "exit"
-    if jid is None and (sub is None or rc != 0):
+    if not ran and (sub is None or rc != 0):
+        # The tool never started: a real submit failure.
         state = "submit_failed"
         if required and not fallback:
-            Path(log).write_text(out)
+            if not Path(log).stat().st_size:
+                Path(log).write_text(out)
             rc = 125
         else:
             rc, state = run_local(cmd, log), "local_fallback"
@@ -204,7 +252,12 @@ def summarise(prof, text, rc):
     errors, warnings = grep(prof.get("errors")), grep(prof.get("warnings"))
     s = {}
     if prof.get("measures"):
-        s["measures"] = {m.group(1): float(m.group(2)) for m in re.finditer(prof["measures"], text)}
+        s["measures"] = {}
+        for m in re.finditer(prof["measures"], text):
+            try:
+                s["measures"][m.group(1)] = float(m.group(2))
+            except (ValueError, IndexError):
+                pass
     fail = rc != 0
     if prof.get("nonconv"):
         s["convergence"] = not re.search(prof["nonconv"], text)
@@ -221,12 +274,25 @@ def summarise(prof, text, rc):
              or any(s.get(k) for k in prof.get("fail_if_true", []))
              or any(not s.get(k) for k in prof.get("fail_if_false", []))
              or any((s.get(k) or 0) > 0 for k in prof.get("fail_if_nonzero", []))
+             or any(s.get(k) == 0 for k in prof.get("fail_if_zero", []))
              or any(s.get(k) is None for k in prof.get("require", [])))
     warn = s["warning_count"] > 0 or any(s.get(k) == 0 for k in prof.get("warn_if_zero", []))
     return ("FAIL" if fail else "WARN" if warn else "PASS"), s, errors, warnings
 
 
 def main():
+    try:
+        return _main()
+    except SystemExit:
+        raise
+    except Exception as e:  # always leave one JSON object on stdout for the agent
+        print(json.dumps({"tool": None, "exit_code": 2, "status": "FAIL", "summary": {},
+                          "errors": [f"wrap-tool internal error: {type(e).__name__}: {e}"],
+                          "warnings": [], "raw_log": "", "job": None}, indent=2))
+        return 2
+
+
+def _main():
     ap = argparse.ArgumentParser(usage=__doc__.split("\n\n")[1])
     ap.add_argument("--farm", action="store_true", default=os.environ.get("FARM") == "1")
     ap.add_argument("--check", action="store_true")
@@ -278,7 +344,9 @@ def main():
     if a.report and os.path.isfile(a.report):
         text += "\n" + Path(a.report).read_text(errors="replace")
     out["status"], out["summary"], errs, warns = summarise(prof, text, rc)
-    out.update(exit_code=rc, errors=errs[:10], warnings=warns[:10], raw_log=log)
+    out.update(exit_code=rc, errors=errs[:10], warnings=warns[:10], raw_log=log,
+               summary_json=log[:-4] + ".json", report=os.path.abspath(a.report) if a.report else None)
+    Path(out["summary_json"]).write_text(json.dumps(out, indent=2))
     print(json.dumps(out, indent=2))
     return rc
 

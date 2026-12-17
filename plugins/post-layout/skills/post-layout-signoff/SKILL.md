@@ -164,7 +164,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 ### Domain Rules
 1. Confirm every post-layout spec passes with margin and degradation is within budget.
 2. Honour the `tapeout_signoff` checkpoint — halt for human approval before declaring tape-out ready.
-3. Produce the tape-out checklist; close any serviced `fix_request` re-validations as PASS.
+3. Produce the tape-out checklist; report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Post-layout spec miss (parasitic) → `fix_request` (`spec_violation`, `fix_class: performance`, `route_to: custom-layout`)

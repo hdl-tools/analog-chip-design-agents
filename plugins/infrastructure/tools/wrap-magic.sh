@@ -11,7 +11,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/magic-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/magic.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
@@ -22,10 +22,17 @@ import json, re, sys
 log_path, exit_code = sys.argv[1], int(sys.argv[2])
 with open(log_path, encoding='utf-8', errors='replace') as f:
     text = f.read()
-errors   = [l.strip() for l in text.splitlines() if re.search(r'\berror\b', l, re.I)]
+# DRC count lines ("Total DRC errors found: 12", "12 DRC errors", "Cell top has 12 error tiles")
+# drive drc_violations; they are not tool errors in their own right.
+COUNT = [r'total\s+DRC\s+errors?(?:\s+found)?\s*[:=]\s*(\d+)', r'(\d+)\s+DRC\s+(?:errors?|violations?)',
+         r'has\s+(\d+)\s+error\s+tiles?']
+counts = [int(x) for rx in COUNT for x in re.findall(rx, text, re.I)]
+drc = max(counts) if counts else None
+is_count = lambda l: any(re.search(rx, l, re.I) for rx in COUNT)
+errors   = [l.strip() for l in text.splitlines() if re.search(r'\berror\b', l, re.I) and not is_count(l)]
 warnings = [l.strip() for l in text.splitlines() if re.search(r'\bwarning\b', l, re.I)]
-drc_m = re.search(r'(\d+)\s+DRC\s+(?:error|violation)', text, re.I) or re.search(r'Total\s+DRC\s+errors?\s*[:=]\s*(\d+)', text, re.I)
-drc = int(drc_m.group(1)) if drc_m else None
+if drc is None and re.search(r'\bdrc\b', text, re.I):
+    warnings.append("DRC ran but no DRC error count was found")
 summary = {"drc_violations": drc, "error_count": len(errors), "warning_count": len(warnings)}
 status = "FAIL" if exit_code != 0 or errors or (drc and drc > 0) else ("WARN" if warnings else "PASS")
 print(json.dumps({"tool":"magic","exit_code":exit_code,"status":status,"summary":summary,
