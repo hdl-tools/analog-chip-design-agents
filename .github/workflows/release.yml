@@ -47,9 +47,11 @@ jobs:
           pkg="analog-chip-design-agents-${tag}"
           mkdir -p "dist/${pkg}"
           # Ship the installable surface: the registry, every plugin, shared docs,
-          # the installers, and the helper tools.
-          cp -r .claude-plugin plugins docs tools install.sh install.ps1 \
-                README.md LICENSE "dist/${pkg}/"
+          # the installers (install.sh / install.ps1 need ides/; the npm path needs
+          # bin/ + package.json), the seed memory, and the helper tools.
+          cp -r .claude-plugin plugins docs tools ides memory bin package.json \
+                install.sh install.ps1 README.md LICENSE "dist/${pkg}/"
+          find "dist/${pkg}" -name __pycache__ -type d -prune -exec rm -r {} +
           tar -czf "dist/${pkg}.tar.gz" -C dist "${pkg}"
           (cd dist && zip -rq "${pkg}.zip" "${pkg}")
           ls -la dist
@@ -60,6 +62,7 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: ${{ steps.ver.outputs.tag }}
           generate_release_notes: true
+          prerelease: ${{ contains(steps.ver.outputs.tag, '-') }}
           files: |
             dist/*.tar.gz
             dist/*.zip
@@ -129,10 +132,10 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.tag }}
         run: |
-          # Prerelease tags (rc/beta) publish under the "next" dist-tag so they
-          # never overwrite "latest".
+          # Any semver prerelease (v1.2.0-rc.1, -beta, -alpha, -dev, ...) publishes
+          # under the "next" dist-tag so it never overwrites "latest".
           TAG=latest
-          case "$VERSION" in
-            *rc*|*beta*) TAG=next ;;
+          case "${VERSION#v}" in
+            *-*) TAG=next ;;
           esac
           npm publish --access public --tag "$TAG"

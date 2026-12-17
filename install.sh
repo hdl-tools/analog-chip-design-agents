@@ -9,17 +9,21 @@
 #   bash install.sh --ide gemini            # Gemini Code Assist (GEMINI.md in cwd)
 #   bash install.sh --ide gemini --global   # Gemini global (~/GEMINI.md)
 #   bash install.sh --ide opencode          # OpenCode (opencode.json in cwd)
-#   bash install.sh --ide opencode --global # OpenCode global (~/.config/opencode/)
+#   bash install.sh --ide opencode --global # OpenCode global (~/.config/opencode/opencode.json)
 #   bash install.sh --ide codex             # OpenAI Codex CLI (AGENTS.md in cwd)
-#   bash install.sh --ide codex --global    # OpenAI Codex CLI global (~/.codex/instructions.md)
+#   bash install.sh --ide codex --global    # OpenAI Codex CLI global (${CODEX_HOME:-~/.codex}/AGENTS.md)
 #   bash install.sh --ide chipagents        # ChipAgents (chipagents plugin marketplace add + install)
-#   bash install.sh --ide all               # Claude Code + all four other IDEs (copilot, gemini, opencode, codex)
+#   bash install.sh --ide all               # every target above (Claude is skipped if ~/.claude is absent)
 #
 # With no --ide flag the script detects which of the five supported agents
 # (claude, codex, opencode, gemini, copilot) are present and installs to them
-# after a confirmation prompt. Passing --ide bypasses detection.
+# after a confirmation prompt. Passing --ide bypasses detection. In auto-detect mode,
+# project-scoped targets (copilot, and gemini/opencode/codex without --global) are skipped
+# when the current directory is $HOME or this checkout: cd into your project first.
+# A target file the installer did not generate is backed up (<file>.bak-<timestamp>)
+# before it is replaced; JSON configs are merged and backed up to <file>.bak.
 #
-# Works on macOS, Linux, and Git Bash / MSYS2 on Windows.
+# Works on macOS (stock bash 3.2), Linux, and Git Bash / MSYS2 on Windows.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -97,8 +101,8 @@ is_installed() {
 destination_for() {
   case "$1" in
     claude)   echo "${CLAUDE_CONFIG_DIR:-$HOME/.claude} (global plugin cache)" ;;
-    codex)    [[ "$GLOBAL" == "true" ]] && echo "$HOME/.codex/instructions.md" || echo "$PWD/AGENTS.md" ;;
-    opencode) [[ "$GLOBAL" == "true" ]] && echo "$HOME/.config/opencode/config.json" || echo "$PWD/opencode.json" ;;
+    codex)    [[ "$GLOBAL" == "true" ]] && echo "${CODEX_HOME:-$HOME/.codex}/AGENTS.md" || echo "$PWD/AGENTS.md" ;;
+    opencode) [[ "$GLOBAL" == "true" ]] && echo "$HOME/.config/opencode/opencode.json" || echo "$PWD/opencode.json" ;;
     gemini)   [[ "$GLOBAL" == "true" ]] && echo "$HOME/GEMINI.md" || echo "$PWD/GEMINI.md" ;;
     copilot)  echo "$PWD/.github" ;;
     chipagents) echo "chipagents user plugin store (marketplace: analog-chip-design-agents)" ;;
@@ -125,28 +129,14 @@ PLUGINS=(
   "analog-design-meta"
 )
 
-# ── Plugin → source directory mapping ────────────────────────────────────────
-declare -A PLUGIN_DIRS=(
-  ["analog-design-architecture"]="architecture"
-  ["analog-design-modeling"]="modeling"
-  ["analog-design-circuit"]="circuit"
-  ["analog-design-simulation"]="simulation"
-  ["analog-design-ams-verification"]="ams-verification"
-  ["analog-design-layout"]="layout"
-  ["analog-design-physical-verification"]="physical-verification"
-  ["analog-design-extraction"]="extraction"
-  ["analog-design-post-layout"]="post-layout"
-  ["analog-design-reliability"]="reliability"
-  ["analog-design-characterization"]="characterization"
-  ["analog-design-rf"]="rf"
-  ["analog-design-em"]="em"
-  ["analog-design-ams-integration"]="ams-integration"
-  ["analog-design-infrastructure"]="infrastructure"
-  ["analog-design-meta"]="meta"
-)
+# Plugin name -> source directory: plugins/<name without the analog-design- prefix>.
+# (A function, not an associative array: macOS ships bash 3.2, which has no declare -A.)
+plugin_dir() { echo "${1#analog-design-}"; }
 
 # ── Build the selection set ───────────────────────────────────────────────────
-declare -A SEL=()
+SELECTED=" "
+select_target() { [[ "$SELECTED" == *" $1 "* ]] || SELECTED="$SELECTED$1 "; }
+is_selected() { [[ "$SELECTED" == *" $1 "* ]]; }
 ALL_TARGETS=(claude codex opencode gemini copilot chipagents)
 
 if [[ -z "$IDE" || "$IDE" == "auto" ]]; then
@@ -171,27 +161,40 @@ if [[ -z "$IDE" || "$IDE" == "auto" ]]; then
     read -r -p 'Install to all detected targets? [Y/n] (or list a subset, e.g. "claude,codex"): ' ans
     ans="$(echo "$ans" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
     case "$ans" in
-      ""|y|yes) for t in "${detected[@]}"; do SEL[$t]=1; done ;;
+      ""|y|yes) for t in "${detected[@]}"; do select_target "$t"; done ;;
       n|no)     echo "Aborted."; exit 0 ;;
       *)
         IFS=',' read -ra picks <<< "$ans"
         for p in "${picks[@]}"; do
-          for t in "${detected[@]}"; do [[ "$p" == "$t" ]] && SEL[$t]=1; done
+          for t in "${detected[@]}"; do [[ "$p" == "$t" ]] && select_target "$t"; done
         done
         ;;
     esac
   else
-    for t in "${detected[@]}"; do SEL[$t]=1; done
+    for t in "${detected[@]}"; do select_target "$t"; done
     echo ""
     echo "Installing to all detected targets."
   fi
 elif [[ "$IDE" == "all" ]]; then
-  for t in "${ALL_TARGETS[@]}"; do SEL[$t]=1; done
+  for t in "${ALL_TARGETS[@]}"; do select_target "$t"; done
 else
-  SEL[$IDE]=1
+  select_target "$IDE"
 fi
 
-if [[ ${#SEL[@]} -eq 0 ]]; then
+# Auto-detect never writes project files into $HOME or into this checkout.
+if [[ -z "$IDE" || "$IDE" == "auto" ]]; then
+  here="$(pwd -P)"
+  if [[ "$here" == "$(cd "$HOME" && pwd -P)" || "$here" == "$(cd "$REPO_DIR" && pwd -P)" ]]; then
+    for t in copilot gemini opencode codex; do
+      if is_selected "$t" && { [[ "$t" == copilot ]] || [[ "$GLOBAL" != "true" ]]; }; then
+        SELECTED="${SELECTED/ $t / }"
+        echo "  [skip] $t: the current directory is \$HOME or this checkout; cd into your project (or pass --ide $t / --global)."
+      fi
+    done
+  fi
+fi
+
+if [[ -z "${SELECTED// /}" ]]; then
   echo "Nothing selected. Aborted."
   exit 0
 fi
@@ -208,7 +211,7 @@ fi
 # ═══════════════════════════════════════════════════════════════════════════════
 # Claude Code install
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[claude]:-}" ]]; then
+if is_selected claude; then
 
   # Locate Claude config dir
   if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then
@@ -227,14 +230,16 @@ if [[ -n "${SEL[claude]:-}" ]]; then
   echo ""
 
   if [[ ! -d "$CLAUDE_DIR" ]]; then
-    echo "ERROR: Claude config directory not found at $CLAUDE_DIR"
+    echo "Claude config directory not found at $CLAUDE_DIR"
     echo "  Make sure Claude Code is installed and has been run at least once."
-    exit 1
-  fi
+    # Only an explicit --ide claude is fatal; `all`/auto-detect go on with the other targets.
+    [[ "$IDE" == "claude" ]] && exit 1
+    echo "  [skip] claude"
+  else
 
   echo "Installing Claude Code plugin cache..."
   for plugin in "${PLUGINS[@]}"; do
-    subdir="${PLUGIN_DIRS[$plugin]}"
+    subdir="$(plugin_dir "$plugin")"
     src="$REPO_DIR/plugins/$subdir"
     version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$src/.claude-plugin/plugin.json")"
     dest="$CACHE_DIR/$plugin/$version"
@@ -251,43 +256,7 @@ if [[ -n "${SEL[claude]:-}" ]]; then
   echo ""
   echo "Updating $SETTINGS ..."
 
-  python3 - "$SETTINGS" "$MARKETPLACE" "$REPO_DIR" <<PYEOF
-import json, sys, os
-
-settings_path = sys.argv[1]
-marketplace   = sys.argv[2]
-
-plugins = [
-  "analog-design-architecture",         "analog-design-modeling",
-  "analog-design-circuit",              "analog-design-simulation",
-  "analog-design-ams-verification",     "analog-design-layout",
-  "analog-design-physical-verification","analog-design-extraction",
-  "analog-design-post-layout",          "analog-design-reliability",
-  "analog-design-characterization",     "analog-design-rf",
-  "analog-design-em",                   "analog-design-ams-integration",
-  "analog-design-infrastructure",       "analog-design-meta",
-]
-
-cfg = {}
-if os.path.exists(settings_path):
-    with open(settings_path) as f:
-        cfg = json.load(f)
-
-enabled = cfg.setdefault("enabledPlugins", {})
-for p in plugins:
-    enabled[f"{p}@{marketplace}"] = True
-
-mp = cfg.setdefault("extraKnownMarketplaces", {})
-mp[marketplace] = {
-    "source": {"source": "directory", "path": sys.argv[3]}
-}
-
-with open(settings_path, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-
-print(f"  [OK] {len(plugins)} plugins enabled in settings.json")
-PYEOF
+  python3 "$REPO_DIR/ides/install_targets.py" claude-settings "$SETTINGS" "$MARKETPLACE" "$REPO_DIR"
 
   # Seed the central memory root from the in-repo memory/ seed (idempotent;
   # copies knowledge.md only if absent, migrates any repo-local runtime data).
@@ -299,60 +268,25 @@ PYEOF
   echo ""
   echo "Done! Restart Claude Code to activate all 16 plugins."
 
+  fi  # end ~/.claude present
 fi  # end Claude Code block
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # GitHub Copilot install
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[copilot]:-}" ]]; then
+if is_selected copilot; then
 
   echo ""
   echo "Installing GitHub Copilot instructions..."
 
-  python3 - "$REPO_DIR" "$PWD" <<'PYEOF'
-import json, os, re, glob, sys, shutil
-
-repo_dir   = sys.argv[1]
-target_dir = sys.argv[2]
-
-# Load applyTo glob map
-applyto_map = json.load(open(os.path.join(repo_dir, 'ides', 'copilot', 'applyto-map.json')))
-
-# Copy global instructions file
-gh_dir = os.path.join(target_dir, '.github', 'instructions')
-os.makedirs(gh_dir, exist_ok=True)
-shutil.copy(
-    os.path.join(repo_dir, 'ides', 'copilot', '.github', 'copilot-instructions.md'),
-    os.path.join(target_dir, '.github', 'copilot-instructions.md'),
-)
-
-# Generate per-domain instruction files from SKILL.md
-skill_files = sorted(glob.glob(os.path.join(repo_dir, 'plugins', '*', 'skills', '*', 'SKILL.md')))
-for skill_path in skill_files:
-    parts = os.path.normpath(skill_path).split(os.sep)
-    domain = parts[parts.index('plugins') + 1]
-
-    applyto = applyto_map.get(domain, '**/*')
-
-    # Strip YAML frontmatter (--- ... ---) from SKILL.md body
-    content = open(skill_path, encoding='utf-8').read()
-    body = re.sub(r'^---\n.*?\n---\n', '', content, count=1, flags=re.DOTALL).strip()
-
-    out_path = os.path.join(gh_dir, f'{domain}.instructions.md')
-    with open(out_path, 'w', encoding='utf-8') as f:
-        f.write(f'---\napplyTo: "{applyto}"\n---\n\n{body}\n')
-    print(f'  [OK] .github/instructions/{domain}.instructions.md')
-
-print(f'\nCopilot: {len(skill_files)} instruction files installed.')
-print('Commit .github/ to share domain rules with your team.')
-PYEOF
+  python3 "$REPO_DIR/ides/install_targets.py" copilot "$REPO_DIR" "$PWD"
 
 fi  # end Copilot block
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Gemini Code Assist install
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[gemini]:-}" ]]; then
+if is_selected gemini; then
 
   echo ""
   echo "Installing Gemini Code Assist context file..."
@@ -363,200 +297,50 @@ if [[ -n "${SEL[gemini]:-}" ]]; then
     GEMINI_TARGET="$PWD/GEMINI.md"
   fi
 
-  python3 - "$REPO_DIR" "$GEMINI_TARGET" <<'PYEOF'
-import os, glob, sys
-
-repo_dir = sys.argv[1]
-out_path = sys.argv[2]
-
-# Read preamble header
-header = open(os.path.join(repo_dir, 'ides', 'gemini', 'gemini-header.md'), encoding='utf-8').read().strip()
-
-lines = [
-    '# Analog Chip Design Agents — Gemini Context',
-    f'<!-- Generated by install.sh --ide gemini -->',
-    f'<!-- Source: {repo_dir} -->',
-    '',
-    header,
-    '',
-    '## Domain Knowledge',
-    '',
-]
-
-skill_files  = sorted(glob.glob(os.path.join(repo_dir, 'plugins', '*', 'skills', '*', 'SKILL.md')))
-agent_files  = {
-    os.path.basename(os.path.dirname(os.path.dirname(p))): p
-    for p in glob.glob(os.path.join(repo_dir, 'plugins', '*', 'agents', '*.md'))
-}
-
-for skill_path in skill_files:
-    parts = os.path.normpath(skill_path).split(os.sep)
-    domain = parts[parts.index('plugins') + 1]
-
-    lines.append(f'### {domain}')
-    lines.append('')
-    lines.append(f'@{skill_path}')
-    if domain in agent_files:
-        lines.append(f'@{agent_files[domain]}')
-    lines.append('')
-
-with open(out_path, 'w', encoding='utf-8') as f:
-    f.write('\n'.join(lines) + '\n')
-
-print(f'  [OK] {out_path}')
-print(f'  ({len(skill_files)} domains, {len(skill_files) + len(agent_files)} @-imports)')
-PYEOF
+  python3 "$REPO_DIR/ides/install_targets.py" gemini "$REPO_DIR" "$GEMINI_TARGET"
 
 fi  # end Gemini block
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # OpenCode install
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[opencode]:-}" ]]; then
+if is_selected opencode; then
 
   echo ""
   echo "Installing OpenCode config..."
 
   if [[ "$GLOBAL" == "true" ]]; then
-    OPENCODE_TARGET="${HOME}/.config/opencode/config.json"
+    OPENCODE_TARGET="${HOME}/.config/opencode/opencode.json"
   else
     OPENCODE_TARGET="$PWD/opencode.json"
   fi
 
-  python3 - "$REPO_DIR" "$OPENCODE_TARGET" "$GLOBAL" <<'PYEOF'
-import json, os, glob, re, sys
-
-repo_dir   = sys.argv[1]
-target     = sys.argv[2]
-is_global  = sys.argv[3] == 'true'
-
-# Mode key / display-name mapping
-mode_display = {
-    'architecture':          ('analog-architecture', 'Analog Architecture & Spec'),
-    'modeling':              ('analog-modeling',      'Behavioral Modeling (Verilog-A/AMS)'),
-    'circuit':               ('analog-circuit',       'Circuit Design & Sizing'),
-    'simulation':            ('analog-sim',           'Circuit Simulation (SPICE)'),
-    'ams-verification':      ('analog-ams-ver',       'AMS Verification'),
-    'layout':                ('analog-layout',        'Custom Layout'),
-    'physical-verification': ('analog-pv',            'Physical Verification (DRC/LVS)'),
-    'extraction':            ('analog-pex',           'Parasitic Extraction'),
-    'post-layout':           ('analog-postlayout',    'Post-Layout Sign-off'),
-    'reliability':           ('analog-reliability',   'Reliability (EM/IR/Aging/ESD)'),
-    'characterization':      ('analog-char',          'Characterization & Liberty'),
-    'rf':                    ('analog-rf',            'RF/mmWave Design'),
-    'em':                    ('analog-em',            'EM Modeling'),
-    'ams-integration':       ('analog-ams-int',       'AMS Top Integration'),
-}
-
-base = json.load(open(os.path.join(repo_dir, 'ides', 'opencode', 'opencode-base.json')))
-modes = {}
-
-agent_files = sorted(glob.glob(os.path.join(repo_dir, 'plugins', '*', 'agents', '*.md')))
-for agent_path in agent_files:
-    parts = os.path.normpath(agent_path).split(os.sep)
-    domain = parts[parts.index('plugins') + 1]
-
-    # Extract description from YAML frontmatter
-    content = open(agent_path, encoding='utf-8').read()
-    m = re.search(r'^description:\s*>?\s*\n((?:  .+\n)+)', content, re.MULTILINE)
-    desc = ' '.join(l.strip() for l in m.group(1).strip().splitlines()) if m else domain
-    desc = desc[:120]
-
-    mode_key, mode_name = mode_display.get(domain, (f'analog-{domain}', domain.replace('-', ' ').title()))
-    prompt_path = agent_path if os.path.isabs(agent_path) else os.path.relpath(agent_path, os.path.dirname(target))
-    modes[mode_key] = {
-        'name':        mode_name,
-        'description': desc,
-        'model':       base.get('model', 'anthropic/claude-sonnet-4-5'),
-        'prompt':     '{file:' + prompt_path + '}',
-    }
-
-if is_global and os.path.exists(target):
-    # Merge modes into existing global config
-    existing = json.load(open(target))
-    existing.setdefault('mode', {}).update(modes)
-    out = existing
-else:
-    base['mode'] = modes
-    out = base
-    if is_global:
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-
-with open(target, 'w', encoding='utf-8') as f:
-    json.dump(out, f, indent=2)
-    f.write('\n')
-
-print(f'  [OK] {target} — {len(modes)} modes')
-print('  Use /mode analog-<domain> in OpenCode to activate a domain.')
-PYEOF
+  python3 "$REPO_DIR/ides/install_targets.py" opencode "$REPO_DIR" "$OPENCODE_TARGET"
 
 fi  # end OpenCode block
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # OpenAI Codex CLI install
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[codex]:-}" ]]; then
+if is_selected codex; then
 
   echo ""
   echo "Installing OpenAI Codex CLI context file..."
 
   if [[ "$GLOBAL" == "true" ]]; then
-    CODEX_TARGET="${HOME}/.codex/instructions.md"
+    CODEX_TARGET="${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
   else
     CODEX_TARGET="$PWD/AGENTS.md"
   fi
 
-  python3 - "$REPO_DIR" "$CODEX_TARGET" <<'PYEOF'
-import os, glob, re, sys
-
-repo_dir = sys.argv[1]
-out_path = sys.argv[2]
-
-# Read preamble header
-header = open(os.path.join(repo_dir, 'ides', 'codex', 'AGENTS.md'), encoding='utf-8').read().strip()
-
-lines = [
-    '# Analog Chip Design Agents — Codex CLI Context',
-    f'<!-- Generated by install.sh --ide codex -->',
-    f'<!-- Source: {repo_dir} -->',
-    '',
-    header,
-    '',
-    '## Domain Knowledge',
-    '',
-]
-
-skill_files = sorted(glob.glob(os.path.join(repo_dir, 'plugins', '*', 'skills', '*', 'SKILL.md')))
-
-for skill_path in skill_files:
-    parts = os.path.normpath(skill_path).split(os.sep)
-    domain = parts[parts.index('plugins') + 1]
-
-    # Strip YAML frontmatter (--- ... ---) from SKILL.md body
-    content = open(skill_path, encoding='utf-8').read()
-    body = re.sub(r'^---\n.*?\n---\n', '', content, count=1, flags=re.DOTALL).strip()
-
-    lines.append(f'### {domain}')
-    lines.append('')
-    lines.append(body)
-    lines.append('')
-
-# Ensure parent directory exists (needed for global ~/.codex/ path)
-os.makedirs(os.path.dirname(out_path) or '.', exist_ok=True)
-
-with open(out_path, 'w', encoding='utf-8') as f:
-    f.write('\n'.join(lines) + '\n')
-
-print(f'  [OK] {out_path}')
-print(f'  ({len(skill_files)} domains inlined)')
-PYEOF
+  python3 "$REPO_DIR/ides/install_targets.py" codex "$REPO_DIR" "$CODEX_TARGET"
 
 fi  # end Codex block
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # ChipAgents install (delegates to the ChipAgents plugin CLI; Claude-format marketplace)
 # ═══════════════════════════════════════════════════════════════════════════════
-if [[ -n "${SEL[chipagents]:-}" ]]; then
+if is_selected chipagents; then
   echo ""
   echo "Installing to ChipAgents..."
   if ! command -v chipagents >/dev/null 2>&1; then
@@ -570,9 +354,8 @@ if [[ -n "${SEL[chipagents]:-}" ]]; then
     done
     # ChipAgents rejects Claude model aliases in agent profiles (it takes small|medium|large).
     CA_STORE="${CHIPAGENTS_HOME:-$HOME/.chipagents}/plugins/plugins/analog-chip-design-agents"
-    find "$CA_STORE" -path '*/agents/*.md' -exec sed -i -E \
-      '1,20{s/^model: *haiku$/model: small/;s/^model: *sonnet$/model: medium/;s/^model: *opus$/model: large/}' {} + \
-      2>/dev/null || echo "  [warn] could not normalise agent model names under $CA_STORE"
+    python3 "$REPO_DIR/ides/install_targets.py" chipagents-models "$CA_STORE" || \
+      echo "  [warn] could not normalise agent model names under $CA_STORE"
     python3 "$REPO_DIR/plugins/infrastructure/skills/analog-memory-keeper/memory_root.py" --init || \
       echo "  [skip] could not seed memory root; run memory_root.py --init manually."
     echo "  Done. Run /reload in an open ChipAgents session."
@@ -582,10 +365,22 @@ fi  # end ChipAgents block
 # ── Generic EDA wrapper on PATH (every target; agents call `wrap-tool`) ─────────
 WRAP_BIN="${ANALOG_AGENTS_BIN:-$HOME/.local/bin}"
 mkdir -p "$WRAP_BIN"
-ln -sfn "$REPO_DIR/plugins/infrastructure/tools/wrap-tool.py" "$WRAP_BIN/wrap-tool"
-ln -sfn "$REPO_DIR/plugins/infrastructure/tools/stage-done.py" "$WRAP_BIN/stage-done"
 echo ""
-echo "  [OK] $WRAP_BIN/wrap-tool -> $REPO_DIR/plugins/infrastructure/tools/wrap-tool.py"
+for pair in wrap-tool:wrap-tool.py stage-done:stage-done.py; do
+  name="${pair%%:*}"; target="$REPO_DIR/plugins/infrastructure/tools/${pair#*:}"
+  link="$WRAP_BIN/$name"
+  if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
+    # Git Bash copies instead of linking; a shim keeps tool-profiles.json next to the script.
+    printf '#!/usr/bin/env bash\nexec python3 "%s" "$@"\n' "$target" > "$link"
+    chmod +x "$link"
+  else
+    if [[ -L "$link" && "$(readlink "$link")" != "$target" ]]; then
+      echo "  [WARN] replacing $link (was $(readlink "$link")); it is the same generic wrapper."
+    fi
+    ln -sfn "$target" "$link"
+  fi
+  echo "  [OK] $link -> $target"
+done
 case ":$PATH:" in
   *":$WRAP_BIN:"*) ;;
   *) echo "  [WARN] $WRAP_BIN is not on PATH; add it so agents can run wrap-tool." ;;
