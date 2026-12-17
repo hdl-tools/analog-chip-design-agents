@@ -19,12 +19,16 @@ Deferred enhancements for `analog-chip-design-agents`. Items here are intentiona
 [`pdk_support.md`](pdk_support.md), and the **ngspice** path is exercised for
 real: a PDK-independent deck (`examples/designs/ldo_pm/smoke/divider.sp`) runs through
 `plugins/infrastructure/tools/wrap-ngspice.sh` in `tests/test_tool_smoke.py` (skipped where
-the binary is absent, so CI stays green). All other tools remain **detect-only**. The
+the binary is absent, so CI stays green). The output parsers of every other wrapper and
+`tool-profiles.json` profile (Xyce, Spectre, Calibre, KLayout, Magic, Netgen, openEMS, ...) are
+unit-tested against recorded logs with stand-in binaries (`tests/test_wrappers.py`,
+`tests/test_signoff_gates.py`), and `wrap-tool` already runs any of them in-loop, locally or on
+an LSF/Slurm/SGE farm; what is missing is a run against the real binaries. The
 validated open PDK set is `sky130` / `gf180mcu` / `ihp-sg13g2`, plus the predictive/academic
 tier `freepdk45` / `asap7` (wired by name, detect-only, non-manufacturable).
 
 ### The remaining work
-Promote more wrappers from *detect-only* to *smoke* (Xyce, Magic, KLayout, Netgen, OpenVAF,
+Promote more wrappers from parser-tested to *smoke* against the real binary (Xyce, Magic, KLayout, Netgen, OpenVAF,
 openEMS), drive at least one full open-source flow in-loop, and exercise the wired PDKs (the
 silicon-proven open set and the predictive `freepdk45`/`asap7` tier) in a real flow. The
 "Adding coverage" recipe in `pdk_support.md` is the entry point.

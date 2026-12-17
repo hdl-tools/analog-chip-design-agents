@@ -53,12 +53,13 @@ Each of the 16 orchestrators follows the same protocol (see the `## Memory` sect
 1. **Session start — read.** Load `<MEM>/<domain>/knowledge.md` (Tier 2) for known pitfalls
    and tool flags, then `run_state.md` to resume an interrupted run if present. The shared
    `design_state.json` is read immediately after.
-2. **First action — write run state.** Create/update `<MEM>/<domain>/run_state.md` with the
-   new `run_id` and metadata; refresh `last_stage` after each stage.
-3. **Per stage — upsert experience.** Write one JSON line to
-   `<MEM>/<domain>/experiences.jsonl` keyed by `run_id`, with the metrics available so far
-   and `signoff_achieved: false`. On final sign-off, set `signoff_achieved: true`. The same
-   `run_id` line is overwritten, never duplicated.
+2. **Per stage — `stage-done --domain <domain>`.** The agent never writes memory files
+   itself. On the first stage of a pipeline session `stage-done` allocates the `run_id`
+   (kept in `design_state.memory_runs`); every call refreshes `<MEM>/<domain>/run_state.md`
+   and upserts the run's single line in `<MEM>/<domain>/experiences.jsonl` under a lock, with
+   the `--metrics` measured so far. `signoff_achieved` becomes `true` only when a sign-off or
+   final stage is recorded with `--decision proceed`; the same `run_id` line is overwritten,
+   never duplicated.
 
 ```text
                 read knowledge.md ──► run flow ──► upsert experiences.jsonl

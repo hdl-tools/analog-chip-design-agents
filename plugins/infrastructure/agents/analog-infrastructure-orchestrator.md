@@ -57,6 +57,10 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
   Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - Record each stage as it completes with `stage-done --agent analog-infrastructure-orchestrator [--domain analog-infrastructure] --stage <stage>
   --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
@@ -73,10 +77,6 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   `provenance.external_sources` as `{path, reason}`.
 - Keep trial variants under `candidates/` next to the active file; only active files live in the
   main directories, and an applied change is re-recorded with `--produced`.
-  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
-  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
-  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
-  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
   file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
 - Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;

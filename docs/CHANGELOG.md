@@ -1,10 +1,69 @@
 # Changelog
 
+## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
+
+### Fixed (sign-off)
+
+- **Evidence-backed sign-off.** A `*_signoff` stage recorded with `--decision proceed` (all but
+  `architecture_signoff`) needs `--evidence <summary_json>` from `wrap-tool`. `stage-done`
+  re-parses each run's raw log and refuses a run that did not PASS, a missing log, a farm job
+  that never ran, and `--metrics` values the run did not measure. History entries now carry
+  `metrics` and `evidence`.
+- **Wrapper verdicts.** KLayout LVS fails on "netlists don't match"; Magic DRC counts
+  violations; netgen (new `tool-profiles.json` profile) fails on mismatch, property errors or no
+  verdict and accepts "match with N symmetries"; Calibre with zero rule checks executed fails;
+  SPICE measures accept only well-formed numbers (`FAILED` is not 0). A FAIL with exit code 0 is
+  a failure everywhere.
+- **`stage-done` hardening.** Requires `--confidence`; validates `--decision`,
+  `--failure-class` and the inputs it gates on; derives `retry_strategy` from the schema map
+  (a conflicting `--retry` is an error); refuses a corrupt `design_state.json` instead of
+  starting over; serialises concurrent calls with a lock; writes atomically, keeping the file
+  mode. `pipeline_complete` / `pipeline_signoff` refuse while any fix_request is not
+  `verified` / `abandoned`.
+- **One writer for history and memory.** Agents and skills no longer append `history[]` or write
+  `run_state.md` / `experiences.jsonl` themselves; `stage-done` does both, so a stage is
+  recorded once and a run has one memory line. Re-validating domains report PASS/FAIL; only the
+  pipeline moves a fix_request `fixed → verified`.
+- **Farm runs.** A job that ran is never re-run locally or reported as `submit_failed`; its exit
+  code comes from a marker the job writes.
+
+### Fixed (tooling)
+
+- **MCP adapters.** Validate arguments (JSON-RPC -32602), keep serving after a failed request,
+  kill the whole process tree on timeout, run `.sh` wrappers through bash. The ngspice session
+  adapter uses a unique completion marker per command, restarts a dead process and times out.
+- **`qor_trends.py`** uses an absolute dB threshold (`--threshold-db`, default 0.5 dB) for
+  dB-valued metrics; skips malformed records. **`distill.py`** tolerates wrong-typed fields.
+
+### Fixed (installers and release)
+
+- **Shared generators** (`ides/install_targets.py`) for `install.sh` and `install.ps1`. Foreign
+  `AGENTS.md` / `GEMINI.md` / instructions files are backed up before replacement; `opencode.json`
+  and `settings.json` are merged (never the top-level OpenCode `model`) and a broken JSON file is
+  left untouched. Copilot gets one file per skill (infrastructure's two skills no longer
+  overwrite each other). Gemini imports are relative.
+- **Paths.** Codex global target is `$CODEX_HOME/AGENTS.md`; OpenCode global target is
+  `~/.config/opencode/opencode.json`.
+- **`install.sh`** runs on macOS bash 3.2; **`install.ps1`** writes `wrap-tool.cmd` /
+  `stage-done.cmd` shims and seeds the memory root; the npm installer writes Windows shims too.
+- **Auto-detect** no longer writes project files into `$HOME` or the checkout; a missing
+  `~/.claude` only stops an explicit `--ide claude`.
+- **Release** tarball ships `ides/`, `memory/`, `bin/` and `package.json`; any semver prerelease
+  publishes to npm `next`. The npm package excludes `__pycache__` and runtime memory files.
+
+### Docs
+
+- Requirements (Python at run time), runtime helpers, central memory location, the full
+  `design_state.json` key list, history/evidence fields, CI naming rules and local `pytest`.
+
 ## [Unreleased] — chipagents-pll-gaps: ChipAgents install + name collisions
 
 ### Changed
 
-- **Closed-loop re-budget and PM evidence are enforced.** `stage-done` now orders the gates
+- **Sign-off gate ordering (G34, G35).** `stage-done` refuses a sign-off recorded out of
+  order, gates circuit `topology_selection` on the architecture contract, and refuses
+  `device_sizing` until `topology_selection` is recorded.
+- **Closed-loop re-budget and PM evidence are enforced (G36-G43).** `stage-done` now orders the gates
   by recency: after any re-budget, a new `architecture_signoff` must come before
   `topology_selection`, and that must come after the latest sign-off before `device_sizing`.
   `sim_signoff` is refused while any `requires_simulation` figure is null or has

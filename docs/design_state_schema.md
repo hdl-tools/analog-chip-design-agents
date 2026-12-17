@@ -19,6 +19,28 @@ the role of the reference repo's `design_state.json`, re-targeted to analog/RF.
 > (see `.github/workflows/validate.yml`). Validate a state file with
 > `python3 -c "import json,sys;from jsonschema import Draft202012Validator as V;V(json.load(open(sys.argv[1]))).validate(json.load(open(sys.argv[2])))" <skill dir>/design_state.schema.json path/to/design_state.json`.
 
+## Top-level keys
+
+| Key | Written by | Meaning |
+|---|---|---|
+| `format_version` | first writer | `"1.0"` (required) |
+| `design_name` | architecture / first orchestrator | design identifier used in memory records |
+| `created_at`, `updated_at` | `stage-done` | ISO-8601 timestamps; `updated_at` changes on every recorded stage |
+| `pipeline_session_id` | analog-pipeline-orchestrator | one id per pipeline run; `stage-done` starts a new memory run per agent when it changes |
+| `pipeline_config` | infrastructure / user | `compute`, `max_cross_domain_iterations` (default 3), `max_hygiene_iterations` (default 3), `checkpoints[]` (stage names that stop for approval), `track_infrastructure` |
+| `cross_domain_iteration_count`, `hygiene_iteration_count` | pipeline | per-class fix_request counters (see below) |
+| `constraints` | architecture | the spec; see [Constraints](#constraints) |
+| `sim`, `post_layout`, `physical_verification` (alias `pv`), … | domain orchestrators | per-domain merged results; see [Per-domain merged fields](#per-domain-merged-fields) |
+| `fix_requests[]`, `archive_fix_requests[]` | producers / pipeline | cross-domain fix loop |
+| `pending_approval` | domain (`type: "checkpoint"` at its own sign-off) or pipeline (`escalation`, `constraint_gap`) | `null` or `{ "type": ..., ... }`; the pipeline stops until it is cleared |
+| `approved_checkpoints[]` | user | `{ "stage": ... }` entries that release a checkpoint |
+| `jobs[]` | `wrap-tool --farm` | scheduler job ledger |
+| `history[]` | `stage-done` | one entry per recorded stage; see [History trace](#history-trace) |
+| `artifacts` | `stage-done` | `{ "<path>": {"sha256", "stage", "agent", "timestamp", "evidence"?} }` for every `--produced` file and every evidence summary and log; `--used` is checked against it |
+| `memory_runs` | `stage-done` | `{ "<agent>": {"run_id", "session", "closed"?} }`: the memory run each agent is writing |
+
+The schema allows extra keys, so a domain may add its own block without a schema change.
+
 ## Constraints
 
 Domain QoR gates read thresholds from `design_state.constraints`, falling back to
@@ -119,7 +141,9 @@ every orchestrator before any tool run (each agent's `## Compute` section):
     "job_setup": null,                  // shell line run in the job before the tool, e.g. ". /abs/setup/env.sh"
     "submit": null,                     // site blocking-submit argv replacing the built-in flags,
                                         // e.g. ["bsub","-K","-q","{queue}","-o","{log}","-e","{log}"]
-    "wrapper": "/abs/path/wrap-tool.py" // resolved `wrap-tool` (install.sh puts it on PATH)
+    "wrapper": "/abs/path/wrap-tool.py", // resolved `wrap-tool` (the installers put it on PATH)
+    "lint": { ".sp": ["ngspice", "-b", "-n", "{file}"] }  // optional: linted locally before submit;
+                                        // a non-zero lint exit is a FAIL and nothing is submitted
   },
   "max_hygiene_iterations": 3
 }
@@ -213,8 +237,24 @@ Its `integration_signoff` stage is a human-approval checkpoint (chip tape-out ga
 
 ## History trace
 
-A `history[]` array records each stage decision (timestamp, agent, stage, decision,
-confidence, `failure_class`, `retry_strategy`, `suggested_next_step`, reason,
-`constraint_ref`). The failure-classification enum and `failure_class → retry_strategy`
-mapping are carried over from the reference repo and finalised in Phase 1, with analog
-additions such as `convergence` and `yield`/`matching` failure classes.
+A `history[]` array records each stage decision. Agents never write it by hand: `stage-done`
+appends one entry per call with `timestamp`, `agent`, `stage`, `decision`
+(`proceed | escalate | abandoned | await_approval`), `confidence` (`high | medium | low`,
+required), `failure_class`, `retry_strategy`, `suggested_next_step`, `reason`,
+`constraint_ref`, `artifacts_used` (`{path: sha256}`), `metrics` (the `--metrics` object),
+`evidence` and `memory_record`.
+
+`retry_strategy` is derived from `failure_class` and cannot be set separately:
+
+| `failure_class` | `retry_strategy` |
+|---|---|
+| `none` | `none` |
+| `functional`, `spec_violation`, `matching`, `yield`, `connectivity`, `reliability` | `refine` |
+| `convergence`, `drc_lvs`, `tool_error` | `regenerate` |
+| `spec_gap`, `resource_limit` | `escalate` |
+
+A `*_signoff` stage recorded with `--decision proceed` (except `architecture_signoff`) must
+pass `--evidence <summary_json>` from at least one `wrap-tool` run. `stage-done` re-parses
+each run's raw log, refuses a run that did not PASS, and refuses `--metrics` values that the
+run did not produce; each accepted run is stored as
+`{summary_json, tool, profile, status, raw_log, job_id}`.

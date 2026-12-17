@@ -335,9 +335,12 @@ Domain fields merged on completion mirror the reference (`circuit`, `sim`,
 
 ## 9. Memory system
 
-`memory/<domain>/knowledge.md` (Tier-2 distilled) + `memory/<domain>/experiences.jsonl`
-(Tier-1 append/upsert by `run_id`) for every domain in §4. `run_state.md` per
-domain for resume-after-interruption, identical to the reference. Distillation via
+`<MEM>/<domain>/knowledge.md` (Tier-2 distilled) + `<MEM>/<domain>/experiences.jsonl`
+(Tier-1 upsert by `run_id`) for every domain in §4, where `<MEM>` is the central
+memory root resolved by `memory_root.py` (default
+`${XDG_DATA_HOME:-~/.local/share}/chip-design-agents/analog/memory`). The repo's
+`memory/` tree is only the version-controlled seed of `knowledge.md` files.
+`run_state.md` per domain for resume-after-interruption, identical to the reference. Distillation via
 `analog-design-infrastructure:analog-memory-keeper`.
 
 ---
@@ -376,8 +379,9 @@ analog-chip-design-agents/
 │   ├── ams-integration/   {…, skills/ams-integration/SKILL.md}
 │   ├── infrastructure/    {…, skills/analog-infrastructure/SKILL.md, skills/analog-memory-keeper/{SKILL.md,distill.py}, tools/, mcp/}
 │   └── meta/              {…, skills/analog-pipeline-orchestration/SKILL.md}
-├── ides/                  {copilot/, gemini/, opencode/, codex/}   ← multi-assistant export
-├── memory/                {<domain>/knowledge.md, <domain>/experiences.jsonl}
+├── bin/                   {install.mjs, detect.mjs}   ← npm installer
+├── ides/                  {copilot/, gemini/, opencode/, codex/, install_targets.py}   ← multi-assistant install
+├── memory/                {<domain>/knowledge.md}   ← seed; live memory is the central <MEM> root
 ├── tools/qor_trends.py
 ├── install.sh / install.ps1
 ├── .github/workflows/     {validate.yml, release.yml}
@@ -434,7 +438,8 @@ the shipped repo:
 6. **License & metadata** — MIT, with the `chuanseng-ng`
    `author`/`homepage`/`repository` convention across every `plugin.json`.
 7. **IDE export targets** — all four kept (Copilot / Gemini / OpenCode / Codex),
-   generated under `ides/` by `tools/export_ides.py`.
+   generated at install time from the plugin SKILLs (`bin/install.mjs` and
+   `ides/install_targets.py`; `tools/export_ides.py` was removed).
 
 ---
 

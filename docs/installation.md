@@ -3,6 +3,18 @@
 All 16 plugins are fully implemented. Pick the path that matches your setup —
 most users want **Option A** (npm) or **Option B** (install script).
 
+## Requirements
+
+| What | Needed for |
+|---|---|
+| Node.js ≥ 18 | the npm installer (Option A) only |
+| Python 3.8+ | **running the agents** on every target: `wrap-tool`, `stage-done`, the memory keeper and the MCP adapters are Python. The install scripts (Option B) also need it at install time. |
+| `jsonschema` (pip) | optional; CI and the test suite use it to validate `design_state.json` against the schema |
+| Your EDA tools | whatever the flow calls (ngspice/Xyce/Spectre, Calibre/KLayout/Magic, …) |
+
+The npm installer itself needs no Python, but the agents call the Python helpers
+at run time, so install Python 3 before the first design run.
+
 ## Option A — npm (recommended, no clone)
 
 If you have Node.js (≥18), run a single command — no `git clone` and no Python
@@ -20,7 +32,8 @@ Detection treats an agent as installed if its CLI is on `PATH` **or** its config
 directory exists (e.g. `~/.claude`, `~/.codex`, `~/.config/opencode`,
 `~/.gemini`). For Claude Code it copies every plugin into your plugin cache and
 enables them in `settings.json`; for the others it generates the matching context
-files (see Option D). All five targets are handled natively in Node — no Python.
+files (see Option D). All five targets are installed natively in Node (no Python
+at install time; see [Requirements](#requirements) for run time).
 
 To target a specific agent (or all of them) explicitly and skip detection:
 
@@ -68,9 +81,18 @@ natively; run from your analog design project directory with `--ide`:
 ```bash
 npx analog-chip-design-agents --ide copilot    # .github/instructions/ in your project
 npx analog-chip-design-agents --ide gemini     # GEMINI.md (or ~/GEMINI.md with --global)
-npx analog-chip-design-agents --ide opencode   # opencode.json; use /mode analog-<domain>
-npx analog-chip-design-agents --ide codex      # AGENTS.md (or ~/.codex/instructions.md with --global)
+npx analog-chip-design-agents --ide opencode   # opencode.json (or ~/.config/opencode/opencode.json with --global)
+npx analog-chip-design-agents --ide codex      # AGENTS.md (or $CODEX_HOME/AGENTS.md, default ~/.codex, with --global)
 ```
+
+In auto-detect mode, project-scoped targets (Copilot, and Gemini/OpenCode/Codex
+without `--global`) are skipped when the current directory is your home directory
+or this checkout: `cd` into your design project first, or pass `--ide` explicitly.
+A target file that the installer did not generate (for example your own
+`AGENTS.md` or `GEMINI.md`) is saved as `<file>.bak-<timestamp>` before it is
+replaced; an existing `opencode.json` or `settings.json` is merged, never
+overwritten, and a copy is kept as `<file>.bak`. Use `/mode analog-<domain>` in
+OpenCode to pick a domain.
 
 Domain knowledge is loaded from the plugin SKILLs at install time — `plugins/`
 stays the single source of truth, and the `ides/` templates supply each
@@ -96,6 +118,20 @@ seeds the central memory root (`memory_root.py --init`); installed agents resolv
 `design_state.schema.json` validator ships in the `analog-pipeline-orchestration` skill
 directory.
 
+## Runtime helpers (`wrap-tool`, `stage-done`)
+
+Every agent runs its EDA tools through `wrap-tool` and records each stage with
+`stage-done` (both in `plugins/infrastructure/tools/`). All installers put them on
+your `PATH`:
+
+- Linux / macOS / Git Bash: symlinks in `$ANALOG_AGENTS_BIN` (default `~/.local/bin`).
+- Windows: `wrap-tool.cmd` and `stage-done.cmd` shims in the same directory.
+
+If the installer warns that the directory is not on `PATH`, add it. An existing
+file of the same name that does not belong to this suite is reported before it is
+replaced. The installers also seed the central memory root
+(`memory_root.py --init`); see [memory_system.md](memory_system.md).
+
 ## QoR trends
 
 Track analog/RF QoR across runs from the per-domain memory logs:
@@ -104,3 +140,7 @@ Track analog/RF QoR across runs from the per-domain memory logs:
 python3 tools/qor_trends.py --design my_ldo            # trend + regression alerts
 python3 tools/qor_trends.py --design my_lna --group-by pdk --format csv
 ```
+
+A regression alert fires when a metric moves the wrong way by more than
+`--threshold-pct` (default 5 %) or, for dB-valued metrics (`*_db`, `*_dbm`,
+`*_dbc`, `*_dbc_hz`, `*_dbfs`), by more than `--threshold-db` (default 0.5 dB).
