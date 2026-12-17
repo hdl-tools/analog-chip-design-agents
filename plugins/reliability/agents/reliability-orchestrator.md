@@ -95,8 +95,11 @@ existing entry.
 ## Sign-off Criteria (all required)
 - em_margin_pct ≥ 0 on every net (≥ 10% guard preferred)
 - ir_drop_pct ≤ budget (default 5% of vdd)
-- esd_violations = 0; latch-up tap/guard-ring rules pass
-- end-of-life (aged) key specs within margin
+- esd_violations = 0 for the SPEC's HBM and CDM targets, every clamp inside its ESD design
+  window; latch-up tap/guard-ring rules pass
+- end-of-life (aged) key specs within margin; 0 TDDB and 0 SOA violations across the transient
+  scenarios (power sequencing, load/line steps, start-up); EM limits use the self-heated
+  temperature where self-heating applies
 
 ## Opening a fix_request
 On an unresolved EM/IR/ESD/latch-up/aging violation, append an entry to

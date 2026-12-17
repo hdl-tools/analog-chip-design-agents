@@ -92,7 +92,10 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 
 ## Sign-off Criteria (all required)
 - All AC/transient/noise specs pass at every corner in design_state.constraints.corners
-  (every non-null spec in the block's spec table; op-amp metrics only when specified)
+  (every non-null spec in the block's spec table; op-amp metrics only when specified); a min/max
+  limit is checked at every corner, a typ value only at nominal
+- Loops: PM (and GM when `specs.gain_margin_db` is set) met at the worst load / output-cap / ESR
+  combination the SPEC allows (regulators: down to minimum load)
 - Closed loop (when `constraints.closed_loop` is set): transistor-level lock time, ripple,
   f error, PM and power pass for **every** N in `closed_loop.n_values` × every corner;
   one `sim.closed_loop[]` row per (corner, N)

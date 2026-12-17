@@ -71,6 +71,10 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
    per net class; power/ground straps use the DC limit.
 4. An EM violation the design cannot self-resolve opens a `fix_request` to custom-layout
    (`failure_class: drc_lvs`, widen/strap the net).
+5. Self-heating: for high-power-density devices (output stages, LDO pass devices, PA cells, and
+   any FinFET/SOI device) simulate with the PDK self-heating model (thermal resistance enabled) and
+   use the device and local-metal temperature rise, not the ambient corner, for the EM limit here
+   and for `aging_analysis`.
 
 ### QoR Metrics to Evaluate
 - `em_margin_pct` ≥ 0 on every net (target ≥ 10% guard band)
@@ -119,7 +123,18 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
    level (e.g. 2 kV HBM); check clamp trigger/hold and series-resistance budget.
 2. Confirm cross-domain (supply-to-supply) clamps exist and the discharge current path has
    adequate metal width (ties into EM).
-3. Route by root cause: a **clamp/topology** shortfall (missing/undersized clamp, wrong
+3. Cover both stress models the SPEC names: **HBM** (pad-to-pad, discharge through the
+   clamps and the supply bus) and **CDM** (the package discharges through the die in about a
+   nanosecond with amperes of peak current). For CDM, every gate oxide connected to a pad, or
+   crossing a supply/ground domain boundary, needs a local secondary protection (series resistor
+   plus local clamp) next to the gate; the primary pad clamp is too far away.
+4. Check the **ESD design window** for every clamp, at the ESD current: the trigger voltage
+   must stay above the pin's maximum operating voltage (with margin for overshoot), the clamped
+   voltage (trigger or holding voltage plus IR drop along the discharge path) must stay below the
+   failure voltage of what it protects (gate-oxide breakdown, junction or snapback of the output
+   drivers), and a snapback clamp's holding voltage must stay above the maximum supply, or a
+   triggered clamp latches on in normal operation.
+5. Route by root cause: a **clamp/topology** shortfall (missing/undersized clamp, wrong
    trigger/hold, series-resistance budget) is a circuit-design gap — open a `fix_request` to
    circuit-design (`failure_class: spec_violation`, add/resize the clamp). A **layout-induced**
    shortfall (discharge-metal width, missing/weak ties) is a routing gap — open a `fix_request`
@@ -128,12 +143,15 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 ### QoR Metrics to Evaluate
 - `esd_violations` = 0 (every IO/supply has a qualified discharge path)
 - Clamp size / series resistance within the protection budget
+- HBM and CDM targets from the SPEC met; every clamp inside its ESD design window
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
 | Missing / undersized clamp | fix_request → circuit-design (add / resize ESD device) |
 | Discharge metal too narrow | fix_request → custom-layout (widen the ESD bus) |
+| Pad- or domain-crossing gate oxide without local CDM protection | fix_request → circuit-design (add series R + local clamp) |
+| Clamp holding voltage below the maximum supply | fix_request → circuit-design (non-snapback clamp, or stack devices) |
 
 ### Output Required
 - ESD coverage report (per-IO path + clamp adequacy)
@@ -173,9 +191,18 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
    their margins; flag the worst-aging device.
 3. A fresh-vs-aged spec failure is a design-margin gap: open a `fix_request` to circuit-design
    (`failure_class: spec_violation`, add margin / de-rate stress).
+4. **TDDB** (gate-oxide breakdown): compare every device's gate-oxide voltage, as a DC value and
+   as a duty-weighted transient stress, against the PDK lifetime limit for its oxide type
+   (thin/thick) at the rated lifetime and maximum temperature. A thin-oxide device on a pad or a
+   higher supply is the usual offender.
+5. **Safe operating area (SOA)**: run the transient scenarios where voltages peak (power-up and
+   power-down in every supply sequence, load and line steps, start-up of regulators and
+   references, output short) and check each device's |Vgs|, |Vds|, |Vgd| and |Vbs| against the PDK
+   SOA limits for its device type. A violation that lasts only a transient still counts.
 
 ### QoR Metrics to Evaluate
 - Post-aging key specs within margin at end-of-life
+- 0 TDDB and 0 SOA violations across the transient scenarios
 - Aging degradation (gain/offset/Vth shift) within the budget
 
 ### Common Issues & Fixes
@@ -183,6 +210,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 |-------|-----|
 | Spec drifts out of range when aged | fix_request → circuit-design (add margin / lower stress) |
 | One device dominates aging | fix_request → circuit-design (up-size / re-bias the stressed device) |
+| Gate-oxide stress above the TDDB limit / SOA exceeded in a transient | fix_request → circuit-design (thick-oxide device, cascode, clamp or sequencing) |
 
 ### Output Required
 - Aging report (degradation per spec, end-of-life margins)

@@ -111,11 +111,18 @@ analog-pipeline-orchestrator.
 2. Measure DC gain, GBW (unity-gain frequency), phase margin, and gain margin.
 3. For feedback blocks, break the loop correctly (e.g. Middlebrook / replica) to get true loop gain. For sampled / PLL loops use PSS+PAC (or the simulator's equivalent) when available; otherwise build L(s) from transistor-extracted Kvco, Icp and loop-filter Z(s) and include **every** pole (bias-mirror / V2I poles inside the VCO, loop-filter poles) — record which method was used.
 4. Check PSRR/CMRR with the appropriate small-signal injection.
+5. Sweep the loop over every operating condition the SPEC allows, not only the nominal one. For a
+   regulator (LDO) that means the full load-current range including minimum / zero load (the
+   output pole moves with load) and the output capacitor's full range of capacitance and ESR (the
+   ESR zero moves with it); report PM and GM at each combination and take the worst.
 
 ### QoR Metrics to Evaluate
 - DC gain ≥ `design_state.constraints.specs.dc_gain_db`
 - GBW ≥ `design_state.constraints.specs.gbw_hz`
 - Phase margin ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60)
+- Gain margin ≥ `specs.gain_margin_db` when specified; always report GM, and a loop with no
+  phase crossover (GM undefined) is reported as such, not as infinite margin
+- PM/GM met at the worst load / output-cap / ESR combination the SPEC allows
 - PSRR/CMRR ≥ `specs.psrr_db` / `specs.cmrr_db` (when specified)
 
 ### Output Required
