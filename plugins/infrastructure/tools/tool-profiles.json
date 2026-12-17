@@ -68,5 +68,13 @@
     "class": "pv",
     "ints": {"drc_violations": "(?i)total\\s+DRC\\s+errors?(?:\\s+found)?\\s*[:=]\\s*(\\d+)"},
     "fail_if_nonzero": ["drc_violations"]
+  },
+  "netgen": {
+    "extends": "generic",
+    "class": "pv",
+    "bools": {"lvs_match": "(?i)circuits\\s+match\\s+(?:uniquely|with\\s+\\d+\\s+symmetr)",
+              "lvs_mismatch": "(?i)netlists?\\s+do\\s+not\\s+match|property\\s+errors|mismatch"},
+    "fail_if_true": ["lvs_mismatch"],
+    "fail_if_false": ["lvs_match"]
   }
 }
