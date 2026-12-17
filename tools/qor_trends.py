@@ -28,6 +28,7 @@ import argparse
 import csv
 import glob
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -75,6 +76,15 @@ HEADLINE = [
 ]
 
 
+# Logarithmic metrics: a percentage of a dB value is meaningless (-120 -> -115 dBc/Hz is 5 dB
+# worse but only 4.2%), so these regress on an absolute change of --threshold-db instead.
+LOG_SUFFIXES = ("_db", "_dbm", "_dbc_hz", "_dbc", "_dbfs")
+
+
+def is_log_metric(metric):
+    return metric.endswith(LOG_SUFFIXES)
+
+
 def direction(metric):
     if metric in HIGHER_IS_BETTER:
         return "higher"
@@ -94,10 +104,15 @@ def load_records(memory_dir, domain=None):
                     if not line:
                         continue
                     try:
-                        yield path, json.loads(line)
+                        rec = json.loads(line)
                     except json.JSONDecodeError as exc:
                         print(f"WARN: {path}:{lineno}: skipping malformed JSON ({exc})",
                               file=sys.stderr)
+                        continue
+                    if isinstance(rec, dict):
+                        yield path, rec
+                    else:
+                        print(f"WARN: {path}:{lineno}: skipping non-object record", file=sys.stderr)
         except OSError as exc:
             print(f"WARN: cannot read {path}: {exc}", file=sys.stderr)
 
@@ -148,7 +163,7 @@ def metric_sort_key(metric):
     return (HEADLINE.index(metric) if metric in HEADLINE else len(HEADLINE), metric)
 
 
-def summarize(points, group_by, threshold_pct):
+def summarize(points, group_by, threshold_pct, threshold_db=0.5):
     """Group points and compute first/last/delta + regression alerts.
 
     Returns (rows, alerts) where each row is a dict and alerts is a list of strings.
@@ -163,13 +178,14 @@ def summarize(points, group_by, threshold_pct):
         series = groups[(metric, key)]  # already time-sorted from collect_points
         first, last = series[0]["value"], series[-1]["value"]
         delta = last - first
-        pct = (delta / abs(first) * 100.0) if first else (0.0 if delta == 0 else float("inf"))
+        pct = (delta / abs(first) * 100.0) if first else math.copysign(float("inf"), delta) if delta else 0.0
         dirn = direction(metric)
+        big = abs(delta) >= threshold_db if is_log_metric(metric) else abs(pct) >= threshold_pct
         regressed = False
         if dirn == "higher":
-            regressed = delta < 0 and abs(pct) >= threshold_pct
+            regressed = delta < 0 and big
         elif dirn == "lower":
-            regressed = delta > 0 and abs(pct) >= threshold_pct
+            regressed = delta > 0 and big
         rows.append({
             "metric": metric, "group": key, "n": len(series),
             "first": first, "last": last, "delta": delta, "pct": pct,
@@ -178,8 +194,10 @@ def summarize(points, group_by, threshold_pct):
         if regressed:
             arrow = "fell" if dirn == "higher" else "rose"
             alerts.append(
-                f"REGRESSION  {metric} [{group_by}={key}] {arrow} "
-                f"{first:.4g} → {last:.4g} ({pct:+.1f}%, {dirn}-is-better) over {len(series)} runs"
+                f"REGRESSION  {metric}" + (f" [{group_by}={key}]" if group_by != "none" else "") + f" {arrow} "
+                f"{first:.4g} → {last:.4g} ("
+                + (f"{delta:+.2f} dB" if is_log_metric(metric) else f"{pct:+.1f}%")
+                + f", {dirn}-is-better) over {len(series)} runs"
             )
     return rows, alerts
 
@@ -248,6 +266,8 @@ def main(argv=None):
     parser.add_argument("--format", choices=["table", "csv"], default="table")
     parser.add_argument("--threshold-pct", type=float, default=5.0,
                         help="Regression alert threshold in %% (default: 5.0)")
+    parser.add_argument("--threshold-db", type=float, default=0.5,
+                        help="Absolute alert threshold for dB/dBm/dBc metrics (default: 0.5)")
     parser.add_argument("--list-designs", action="store_true",
                         help="List design names found and exit")
     args = parser.parse_args(argv)
@@ -265,7 +285,7 @@ def main(argv=None):
 
     metrics_filter = set(args.metrics) if args.metrics else None
     points = collect_points(args.memory_dir, args.design, args.domain, metrics_filter)
-    rows, alerts = summarize(points, args.group_by, args.threshold_pct)
+    rows, alerts = summarize(points, args.group_by, args.threshold_pct, args.threshold_db)
 
     if args.format == "csv":
         print_csv(rows)

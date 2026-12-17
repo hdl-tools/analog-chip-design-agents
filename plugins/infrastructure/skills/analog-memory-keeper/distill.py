@@ -90,10 +90,26 @@ def load_records(jsonl_path: Path) -> list:
                 malformed += 1
                 print(f"  [warn] line {lineno} is valid JSON but not an object, skipping", file=sys.stderr)
                 continue
-            records.append(obj)
+            records.append(_normalise(obj))
     if malformed:
         print(f"  [warn] {malformed} malformed line(s) ignored", file=sys.stderr)
     return records
+
+
+def _normalise(rec: dict) -> dict:
+    """Coerce the fields distillation reads to their schema types, dropping wrong-typed
+    entries, so one hand-edited record cannot abort the whole distillation."""
+    if "key_metrics" in rec:
+        km = rec["key_metrics"]
+        rec["key_metrics"] = ({k: v for k, v in km.items() if isinstance(v, (int, float, str))}
+                              if isinstance(km, dict) else {})
+    for k in ("issues_encountered", "fixes_applied"):
+        if k in rec:
+            v = rec[k]
+            rec[k] = [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    if "notes" in rec and not isinstance(rec["notes"], str):
+        rec["notes"] = ""
+    return rec
 
 
 def compute_metric_ranges(records: list, domain: str) -> dict:

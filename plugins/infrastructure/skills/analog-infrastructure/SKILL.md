@@ -94,7 +94,7 @@ The adapter is `mcp-adapter.py` in the installed wrapper directory (`wrapper_dir
 ### Tier 2: Interactive session MCP servers (stateful, query-based)
 | MCP config | Tool | Exposed tools |
 |------------|------|---------------|
-| `mcp-ngspice-session.json` | ngspice interactive control | `load_netlist`, `run_analysis`, `measure`, `alter_param`, `run_corner`, `close` |
+| `mcp-ngspice-session.json` | ngspice interactive control | `load_netlist`, `run_analysis`, `measure`, `alter_param`, `run_command`, `close` |
 
 The adapter is `mcp-session-adapter.py` in the installed wrapper directory (`wrapper_dir`).
 
