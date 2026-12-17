@@ -56,7 +56,9 @@ plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-de
 1. **Servicer** — pass the `fix_request.id`; block until complete. Choose by the entry's
    `route_to` hint: `behavioral-modeling` → `behavioral-modeling-orchestrator`;
    `custom-layout` → `custom-layout-orchestrator`;
-   `em-modeling` → `em-modeling-orchestrator` (re-solves the passive);
+   `em-modeling` → `em-modeling-orchestrator` (re-solves the passive; when its
+   `circuit_response.layout_change_required` is true, dispatch `custom-layout-orchestrator` with the
+   same `fix_request.id` to implement the new passive geometry before re-validation);
    `analog-architecture` → `analog-architecture-orchestrator` (re-budgets with the measured block
    parameters, then dispatch `circuit-design-orchestrator` to implement the new budget before re-validation);
    otherwise (default/absent) → `circuit-design-orchestrator`.

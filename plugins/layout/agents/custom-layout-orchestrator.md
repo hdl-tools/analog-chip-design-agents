@@ -87,6 +87,7 @@ with `route_to: custom-layout`):
 2. Skip constraint validation and checkpoint gates (these gate forward progress, not repair).
 3. Re-enter at `analog_routing` (or `analog_placement` if the fault is placement/matching, or `layout_finishing` for antenna/density), targeting the `spec_or_metric` / violation named in the entry.
 4. On success, set `status: claimed→fixed`, populate `fix_request.circuit_response` (an object with `fixed_at`, `diff_summary`, `files_changed`), and terminate so the analog-pipeline-orchestrator can re-validate via physical-verification (or post-layout).
+5. Passive follow-up: if the entry has `route_to: em-modeling` and is already `fixed` with `circuit_response.layout_change_required: true`, do not change its status. Re-draw the passive cell to `design_state.em.geometry` (re-enter at `analog_placement`), record the stages with `stage-done --produced` for the changed layout files, append a `fix_request.history[]` note (`from_status` = `to_status` = `fixed`) listing them, and terminate.
 
 ## Loop-Back Rules
 - layout_check FAIL (geometry/spacing)        → analog_routing    (max 3×)

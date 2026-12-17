@@ -248,3 +248,22 @@ def test_memory_run_closes_at_signoff_and_survives_bad_lines(tmp_path):
     recs = [json.loads(x) for x in (mem / "sim" / "experiences.jsonl").read_text().splitlines()]
     assert len(recs) == 2 and recs[0]["run_id"] != recs[1]["run_id"]
     assert all(r["signoff_achieved"] and r["stages_completed"] == ["dc_op", "sim_signoff"] for r in recs)
+
+
+def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
+    """Post-layout closed-loop PM must be simulated on the extracted netlist, as at sim_signoff."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    st = {"format_version": "1.0",
+          "architecture": {"loop_budget": {"requires_simulation": ["pm_deg"]}},
+          "post_layout": {"closed_loop": [{"corner": "ss", "n": 40, "pm_deg": 52,
+                                           "pm_deg_source": "analytic"}]}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    ev = str(_evidence(tmp_path))
+    args = ["--agent", "post-layout-signoff-orchestrator", "--stage", "tapeout_signoff",
+            "--decision", "proceed", "--evidence", ev]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert res.returncode == 3 and "post_layout.closed_loop row 0: pm_deg" in res.stdout, res.stdout
+    st["post_layout"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    assert _stage_done(args, tmp_path, mem)[0].returncode == 0

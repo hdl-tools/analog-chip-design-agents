@@ -27,7 +27,8 @@ log is refused (exit 3). A --metrics value that the evidence also measured must 
 requires_simulation and numeric t_slew_s < closed_loop.lock_time_max_s (exit 3 otherwise). Ordering:
 a re-budget needs a new architecture_signoff before topology_selection, which in turn must follow
 the latest sign-off before device_sizing; sim_signoff needs every requires_simulation figure
-non-null (and not `<k>_source: analytic`) in each sim.closed_loop row. device_sizing and design_review
+non-null (and not `<k>_source: analytic`) in each sim.closed_loop row, and tapeout_signoff the same
+in each post_layout.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
 pending_approval is null (service it, or escalate).
@@ -51,6 +52,8 @@ RETRY = {"none": "none", "functional": "refine", "spec_violation": "refine", "ma
 PIPELINE_EXIT = ("pipeline_complete", "pipeline_signoff")
 # Final stages of a domain run (memory signoff_achieved); *_signoff stages are final too.
 FINAL = ("design_review", "layout_check", "environment_validation") + PIPELINE_EXIT
+# Sign-off stages whose closed-loop rows must hold simulated (not analytic) figures.
+CLOSED_LOOP_ROWS = {"sim_signoff": "sim.closed_loop", "tapeout_signoff": "post_layout.closed_loop"}
 NO_EVIDENCE = ("architecture_signoff",)  # budget sign-off: analytic by design
 
 
@@ -159,16 +162,17 @@ def gate(state, stage, decision, metrics=None):
                 f"{f.get('status') if isinstance(f, dict) else 'malformed'}: service and verify it, "
                 "or escalate via pending_approval, before pipeline_complete" for f in frs
                 if not isinstance(f, dict) or f.get("status") not in ("verified", "abandoned")]
-    if stage == "sim_signoff":
-        rows = get(state, "sim.closed_loop")
+    if stage in CLOSED_LOOP_ROWS:
+        where = CLOSED_LOOP_ROWS[stage]
+        rows = get(state, where)
         req = get(state, "architecture.loop_budget.requires_simulation") or []
         if not isinstance(req, list):
             return ["architecture.loop_budget.requires_simulation must be a list of metric names"]
         if rows is not None and not isinstance(rows, list):
-            return ["sim.closed_loop must be a list of rows (one per lock point/corner)"]
+            return [f"{where} must be a list of rows (one per lock point/corner)"]
         if req and not rows:
-            return ["sim.closed_loop rows missing: requires_simulation figures need simulated values"]
-        return [f"sim.closed_loop row {i}: {k} not simulated" for i, r in enumerate(rows or [])
+            return [f"{where} rows missing: requires_simulation figures need simulated values"]
+        return [f"{where} row {i}: {k} not simulated" for i, r in enumerate(rows or [])
                 for k in req if not isinstance(r, dict) or r.get(k) is None
                 or r.get(k + "_source") == "analytic"]
     if stage not in ("architecture_signoff", "topology_selection"):

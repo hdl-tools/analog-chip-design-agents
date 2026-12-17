@@ -90,12 +90,18 @@ When dispatched by the analog-pipeline-orchestrator with a `fix_request.id` (an 
 `route_to: em-modeling` — the passive is the RF limiter), act as the **servicer**:
 1. Read the target `fix_requests[]` entry; set `status: claimed` and append a `fix_request.history[]`
    transition (`open→claimed`).
-2. Skip constraint validation; re-solve the passive from `em_setup` (or the indicated stage) toward
-   a higher-Q / higher-SRF target, refining geometry/mesh as needed.
-3. On a clean re-solve, republish the `em` block (Touchstone + fitted lumped model), set the entry
-   `status: fixed` with a `circuit_response` (`diff_summary` describing the re-solve, `files_changed`
-   = the republished Touchstone / fitted-model artifacts), append the `claimed→fixed` history
-   transition, and report PASS so the analog-pipeline-orchestrator re-validates RF.
+2. Skip constraint validation. First confirm the current result is mesh-converged (Q and SRF move by
+   less than the fit tolerance between two refinements); mesh refinement only removes solver error
+   and never counts as a Q/SRF improvement. To meet a higher-Q / higher-SRF target, change the
+   passive's **geometry** in `geometry_definition` (width, spacing, turns, inner diameter, metal
+   layers, patterned ground shield) and re-solve the new structure to convergence.
+3. On a clean re-solve, republish the `em` block (Touchstone + fitted lumped model, and the new
+   geometry in `em.geometry`), set the entry `status: fixed` with a `circuit_response`
+   (`diff_summary` describing the geometry change, `files_changed` = the republished Touchstone /
+   fitted-model artifacts, and `layout_change_required: true` when the geometry changed), append the
+   `claimed→fixed` history transition, and report PASS so the analog-pipeline-orchestrator
+   re-validates RF. You do not edit the layout cell: custom-layout owns it and implements the new
+   geometry.
 4. If passivity/fit still fail after the retry cap, leave the entry `claimed`, escalate to the user.
 
 (A direct user-invoked re-solve with no `fix_request.id` runs the flow normally and just republishes

@@ -97,7 +97,7 @@ the analog-pipeline-orchestrator can advance; if it still fails, update the exis
 when the cap is hit).
 
 ## Loop-Back Rules
-- sparameter_analysis FAIL (`K < 1` / return-loss miss) → loop_back_to:topology_matching (stabilize / re-match) (max 2×)
+- sparameter_analysis FAIL (`μ < 1` / `K < 1` or `|Δ| ≥ 1` / return-loss miss) → loop_back_to:topology_matching (stabilize / re-match) (max 2×)
 - noise_linearity FAIL (nf/iip3/phase-noise miss, circuit-limited) → loop_back_to:topology_matching (re-bias / re-top) (max 2×)
 - loadpull_optimization FAIL (pae/evm miss, realizable load) → loop_back_to:topology_matching (re-size output) (max 2×)
 - harmonic_balance non-convergence → retry with more harmonics / source-stepping / continuation (max 2×)
@@ -107,7 +107,8 @@ when the cap is hit).
 
 ## Sign-off Criteria (all required)
 - every in-scope `rf_specs` meets target across the required corners
-- `k_factor` ≥ 1 in-band where unconditional stability is required
+- Unconditional stability where required: `K > 1` and `|Δ| < 1` (or `μ > 1`) at every frequency from
+  near DC to fmax and every corner, not only in-band
 - all S-param/HB/Pnoise analyses converged at every corner
 - on-chip passives used the EM-fitted model (no ideal substitute at sign-off)
 
@@ -152,7 +153,8 @@ user can decide (relax the spec, raise the cap, or accept current QoR).
    `constraints.specs`), and `constraints.pdk`. On a missing required key, set
    `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every spec/stability/convergence number must be read from the tool's summary output — never by
-   eye; `K < 1` in-band is a stability fail regardless of spec margin.
+   eye; `K < 1`, `|Δ| ≥ 1` or `μ < 1` anywhere in the swept range is a stability fail regardless of
+   spec margin.
 5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`convergence|tool_error ⇒
    regenerate`; `spec_violation ⇒ refine`; `spec_gap|resource_limit ⇒ escalate`; `none ⇒ none`).
    Tag `constraint_ref` (e.g. `"rf_specs.nf_db"`, `"rf_specs.s11_db_max"`, or null).
@@ -211,6 +213,7 @@ Domain fields to merge:
     "pae_pct": null,
     "evm_pct": null,
     "k_factor": null,
+    "mu_min": null,
     "s11_db": null,
     "signoff": false
   }

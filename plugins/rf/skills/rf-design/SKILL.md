@@ -130,27 +130,39 @@ via this orchestrator.
 
 ### Domain Rules
 1. Run small-signal S-parameter analysis across the band/corners; extract `s11`/`s22` (return
-   loss), `s21` (gain), and compute the Rollett stability factor `K` (and `B1`/`Δ`) from the
-   S-matrix with scikit-rf.
-2. Read S-params from the tool summary / Touchstone file, never raw frequency dumps; flag any
-   non-passive S-matrix as a tool/setup error.
-3. Where on-chip passives are used, confirm the S-params reflect the EM-fitted model (not an ideal
+   loss), `s21` (gain), and compute the stability factors from the S-matrix with scikit-rf:
+   Rollett `K` with `|Δ|` (or `B1`), and the single-parameter `μ` (and `μ'`).
+2. Stability is checked over the **whole** frequency range the devices have gain in (from near DC
+   to the transistor fmax), not only in-band: an amplifier oscillates wherever the condition fails.
+   Unconditional stability needs `K > 1` **and** `|Δ| < 1` (equivalently `μ > 1`) at every
+   frequency and corner; `K > 1` alone is not enough. Where the spec allows only conditional
+   stability, report the source/load stability circles and show that every termination the
+   block can see (package, ESD, matching tolerance) stays in the stable region.
+3. A 2-port test does not see internal loops: for multi-stage amplifiers, feedback biasing or
+   cascodes, also run a loop-based stability analysis (e.g. STB / Middlebrook) on each internal
+   loop.
+4. Read S-params from the tool summary / Touchstone file, never raw frequency dumps. Passivity
+   (`|S| ≤ 1`, i.e. I − SᴴS ⪰ 0) is a check for **passive** networks only (matching networks,
+   EM-extracted inductors/transformers/lines): a non-passive passive model is a tool/setup error.
+   An active block's `|S21| > 1` is gain, not an error.
+5. Where on-chip passives are used, confirm the S-params reflect the EM-fitted model (not an ideal
    substitute).
 
 ### QoR Metrics to Evaluate
 - `s11_db`/`s22` ≤ `rf_specs.s11_db_max` in-band
 - `gain_db` (S21) ≥ target
-- `k_factor` ≥ 1 in-band where unconditional stability is required
+- Unconditional stability where required: `k_factor` > 1 and `|Δ|` < 1 (or `mu` > 1) at every
+  frequency from near DC to fmax and every corner; report the worst `mu` and its frequency
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
-| `K < 1` (potentially unstable) in-band | loop back → topology_matching: add stabilization / re-match |
+| `K < 1`, `delta_mag` ≥ 1 or `μ < 1` anywhere in the swept range (often out of band) | loop back → topology_matching: add stabilization (series/shunt R, feedback, lossy bias) / re-match |
 | Return loss misses `s11_db_max` | loop back → topology_matching: re-tune the matching network |
 
 ### Output Required
-- S-parameter / Touchstone results + stability table (`s11_db`, `s22`, `gain_db`/S21, `k_factor`
-  per corner)
+- S-parameter / Touchstone results + stability table (`s11_db`, `s22`, `gain_db`/S21, `k_factor`,
+  `delta_mag`, `mu`, with the worst value and its frequency, per corner)
 
 ---
 
@@ -241,7 +253,7 @@ via this orchestrator.
 | Check | Criterion |
 |-------|-----------|
 | Spec compliance | every in-scope `rf_specs` (nf/gain/s11/iip3/p1db/phase-noise/pae/evm) meets target across the required corners |
-| Stability | `k_factor` ≥ 1 in-band where unconditional stability is required |
+| Stability | `k_factor` > 1 and `delta_mag` < 1 (`mu` > 1) from near DC to fmax at every corner where unconditional stability is required |
 | Convergence | all S-param/HB/Pnoise analyses converged at every corner |
 | Passive validity | on-chip passives used the EM-fitted model (no ideal substitute at sign-off) |
 
