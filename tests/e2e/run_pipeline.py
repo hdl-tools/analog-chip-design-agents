@@ -50,6 +50,8 @@ SERVICER_BY_ROUTE = {
     "behavioral-modeling": "behavioral-modeling-orchestrator",
     "custom-layout": "custom-layout-orchestrator",
     "em-modeling": "em-modeling-orchestrator",
+    # re-budget; the pipeline then dispatches circuit-design to implement the new budget
+    "analog-architecture": "analog-architecture-orchestrator",
 }
 
 # created_by producer -> re-validation orchestrator.
@@ -61,6 +63,8 @@ REVALIDATOR_BY_CREATOR = {
     "physical-verification-orchestrator": "physical-verification-orchestrator",
     "ams-integration-orchestrator": "ams-integration-orchestrator",
     "rf-design-orchestrator": "rf-design-orchestrator",
+    "reliability-orchestrator": "reliability-orchestrator",
+    "circuit-design-orchestrator": "circuit-design-orchestrator",
 }
 
 

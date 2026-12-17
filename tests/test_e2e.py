@@ -100,3 +100,23 @@ def test_emitted_history_entries_are_schema_valid(run_pipeline):
     result = run_pipeline.run(state, scenario, validate=True)
     # Final state (with all appended history entries) validates clean.
     assert not list(validator.iter_errors(result["state"]))
+
+
+def test_routing_tables_cover_every_producer_and_route(run_pipeline):
+    """Every created_by the meta skill lists has a re-validator, and every route_to the schema
+    allows has a servicer, so a fix_request can never be opened that the pipeline cannot close."""
+    import re
+
+    repo = Path(__file__).resolve().parents[1]
+    schema = json.loads((repo / "docs" / "design_state.schema.json").read_text())
+    routes = {r for r in schema["$defs"]["fixRequest"]["properties"]["route_to"]["enum"] if r}
+    assert routes == set(run_pipeline.SERVICER_BY_ROUTE)
+    skill = (repo / "plugins/meta/skills/analog-pipeline-orchestration/SKILL.md").read_text()
+    creators = set(re.search(r'"created_by": "([^"]+)"', skill).group(1).split(" | "))
+    assert creators == set(run_pipeline.REVALIDATOR_BY_CREATOR)
+    # every agent that opens a fix_request is listed as a producer
+    for agent in repo.glob("plugins/*/agents/*.md"):
+        text = agent.read_text()
+        m = re.search(r'created_by: "([\w-]+)"', text)
+        if m:
+            assert m.group(1) in creators, f"{agent.name}: {m.group(1)} missing from created_by"
