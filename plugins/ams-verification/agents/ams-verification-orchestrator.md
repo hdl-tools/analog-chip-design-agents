@@ -124,9 +124,9 @@ terminate with `decision: escalate` so the analog-pipeline-orchestrator dispatch
 ## Behaviour Rules
 1. Read the `ams-verification` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `ams_testbench`, skip in re-validation mode): require `constraints.supply.vdd_v` and a runnable DUT — `design_state.circuit.netlist`, or a usable model artifact (`design_state.modeling.model_source` or `design_state.modeling.osdi`); a bare `design_state.modeling` object with no artifact does not qualify. On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+3. Constraint validation (at `ams_testbench`, skip in re-validation mode): require `constraints.supply.vdd_v` and a runnable DUT — `design_state.circuit.netlist`, or a usable model artifact (`design_state.modeling.model_source` or `design_state.modeling.osdi`); a bare `design_state.modeling` object with no artifact does not qualify. On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every verified spec must be read from an assertion/scoreboard or coverage report — never by eye.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema); derive `retry_strategy` from `failure_class` (`functional|connectivity ⇒ refine`; `convergence|tool_error ⇒ regenerate`; `none ⇒ none`). Tag `constraint_ref` (e.g. a fix_request id, or `"supply.vdd_v"`).
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`functional|connectivity ⇒ refine`; `convergence|tool_error ⇒ regenerate`; `none ⇒ none`). Tag `constraint_ref` (e.g. a fix_request id, or `"supply.vdd_v"`).
 6. Output: sign-off report, coverage/regression tables, co-sim waveforms, and any fix_request entries.
 
 ## Memory
@@ -147,35 +147,14 @@ Read `<MEM>/ams-verification/knowledge.md` (co-sim sync pitfalls, connect-rule r
 RNM-vs-SPICE divergence patterns) and `<MEM>/ams-verification/run_state.md` (resume) before
 `ams_testbench`.
 
-### Write: run state (first action)
-Write `<MEM>/ams-verification/run_state.md` with `run_id` (`ams-verification_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/ams-verification/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "ams-verification",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "functional_coverage_pct": null,
-    "rnm_mismatch_count": null,
-    "regression_failures": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when ams_signoff passes. Overwrite the line for the same
-`run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain ams-verification` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -189,7 +168,7 @@ re-validation mode) the target `fix_requests[]` entry. Treat missing keys as nul
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -206,7 +185,7 @@ Domain fields to merge:
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

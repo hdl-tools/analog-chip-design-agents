@@ -234,25 +234,14 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode (
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/modeling/run_state.md` as the **first action** before launching any tool:
-```markdown
-run_id:      modeling_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/modeling/experiences.jsonl`
-keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
-`model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`. Set `signoff_achieved: false` until
-model_signoff passes; then `true`. Create the file and parent directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain modeling` call writes `<MEM>/modeling/run_state.md` and upserts this run's
+single line in `<MEM>/modeling/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each applied fix as an
-observation to entity `analog-design-modeling-fixes` after writing to `experiences.jsonl`.
+observation to entity `analog-design-modeling-fixes` after the `stage-done` call.
 Skip silently if absent — the JSONL file is the canonical record.

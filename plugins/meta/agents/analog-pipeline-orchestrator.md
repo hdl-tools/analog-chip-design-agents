@@ -138,8 +138,8 @@ Each child stage returns:
 4. Derive `retry_strategy` from `failure_class` via the skill's mapping; `failure_class: none` ⇒ `none`.
 5. Increment the class counter once per servicer↔revalidation cycle, at dispatch time (Dispatch step 0): `hygiene_iteration_count` for `fix_class: hygiene` (DRC/LVS/antenna/density/connectivity fixes with no spec impact), `cross_domain_iteration_count` for `performance` or absent `fix_class`. Escalate as soon as the class counter reaches its cap (`>=`). Hygiene fixes never consume the performance budget.
 6. Always pass the `fix_request.id` in the subagent prompt so the child finds its work item.
-7. On successful signoff, move resolved (`verified` / `abandoned`) `fix_requests[]` to `archive_fix_requests[]`, clear `pipeline_session_id` (set null), and write the run record to `<MEM>/meta/experiences.jsonl`.
-8. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (see Design State).
+7. On successful signoff, move resolved (`verified` / `abandoned`) `fix_requests[]` to `archive_fix_requests[]`, clear `pipeline_session_id` (set null), and record `pipeline_complete` with `stage-done --domain meta` (it writes the run record).
+8. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself) (see Design State).
 9. Never edit design files (netlists, schematics, layout, testbenches, models, decks) yourself, however small the fix (e.g. snapping a dimension to the manufacturing grid). Your writes are limited to `design_state.json` and `<MEM>/meta/`. Route the change to its owner: dispatch the servicer named by the open fix_request, or, if none covers it, re-dispatch the producing orchestrator to open one (`fix_class: hygiene` when no spec is affected); escalate if neither applies.
 10. Only post-layout sign-off opens performance fix_requests from extracted parasitics; an extraction degradation estimate is advisory (see Loop-Back Rules).
 
@@ -160,33 +160,14 @@ Root Resolution" section.
 Read `<MEM>/meta/knowledge.md` (known loop patterns and escalation triggers) and
 `<MEM>/meta/run_state.md` (resume an interrupted session) if present.
 
-### Write (session end)
-Upsert one JSON record (create-or-replace by `run_id`) in `<MEM>/meta/experiences.jsonl`:
-```json
-{
-  "run_id": "meta_<YYYYMMDD>_<HHMMSS>",
-  "timestamp": "<ISO-8601>",
-  "domain": "meta",
-  "design_name": "<from design_state>",
-  "pdk": "<from constraints if known, else null>",
-  "tool_used": "analog-pipeline-orchestrator",
-  "stages_completed": ["detect_open_fix_requests", "..."],
-  "loop_backs": {"dispatch_circuit_design": "<count>"},
-  "key_metrics": {
-    "cross_domain_iterations": 0,
-    "hygiene_iterations": 0,
-    "fix_requests_processed": 0,
-    "fix_requests_abandoned": 0,
-    "escalated": false
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": "<converged | escalated | no open requests>"
-}
-```
-Set `signoff_achieved: true` only when the pipeline reaches sign-off with no open
-fix_requests. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain meta` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `cross_domain_iterations`, `hygiene_iterations`, `fix_requests_processed`, `fix_requests_abandoned`, `escalated`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -202,11 +183,11 @@ Treat missing keys as `[]`/`0`/`null`.
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now →
 set `format_version` to `"1.0"` if absent (never downgrade) → merge updated
 `fix_requests[]`/`archive_fix_requests[]`/`cross_domain_iteration_count`/`hygiene_iteration_count`/`pipeline_session_id`
-→ append the terminal `history[]` entry → write `design_state.tmp` then rename. The class
+→ leave `history[]` to `stage-done` → write `design_state.tmp` then rename. The class
 counter is also written this way before each servicer dispatch (Dispatch step 0), and the
 `fixed → verified` transition right after a passing re-validation.
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

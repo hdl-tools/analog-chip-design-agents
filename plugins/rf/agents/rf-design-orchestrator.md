@@ -126,7 +126,7 @@ orchestrator).
 ## Escalation
 Reserve user escalation for a genuine `spec_gap` (ambiguous/missing spec) or when the cross-domain
 iteration cap is hit: set `pending_approval.type="escalation"` (or `"constraint_gap"` for a missing
-constraint), append an escalate `history[]` entry, report the failing spec/corner, and halt so the
+constraint), record the escalation with `stage-done --decision escalate`, report the failing spec/corner, and halt so the
 user can decide (relax the spec, raise the cap, or accept current QoR).
 
 ## Stage Agent Output Format
@@ -150,12 +150,10 @@ user can decide (relax the spec, raise the cap, or accept current QoR).
 3. Constraint validation (at `rf_spec`, skip in re-run/fix-servicing mode): require
    `constraints.supply.vdd_v`, at least one non-null entry in `constraints.rf_specs` (or
    `constraints.specs`), and `constraints.pdk`. On a missing required key, set
-   `pending_approval.type="constraint_gap"`, append an escalate history entry
-   (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+   `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every spec/stability/convergence number must be read from the tool's summary output — never by
    eye; `K < 1` in-band is a stability fail regardless of spec margin.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json`
-   (10-field schema); derive `retry_strategy` from `failure_class` (`convergence|tool_error ⇒
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`convergence|tool_error ⇒
    regenerate`; `spec_violation ⇒ refine`; `spec_gap|resource_limit ⇒ escalate`; `none ⇒ none`).
    Tag `constraint_ref` (e.g. `"rf_specs.nf_db"`, `"rf_specs.s11_db_max"`, or null).
 6. Output: the RF sign-off report, the published S-parameter/HB/Pnoise artifacts, and the spec
@@ -178,36 +176,14 @@ Root Resolution" section.
 Read `<MEM>/rf/knowledge.md` (matching/stability fixes, HB convergence recipes, phase-noise and
 load-pull patterns, PDK/tool quirks) and `<MEM>/rf/run_state.md` (resume) before `rf_spec`.
 
-### Write: run state (first action)
-Write `<MEM>/rf/run_state.md` with `run_id` (`rf_<YYYYMMDD>_<HHMMSS>`), `design_name`, `pdk`,
-`tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/rf/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "rf",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "nf_db": null,
-    "gain_db": null,
-    "iip3_dbm": null,
-    "phase_noise_dbc_hz": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when rf_signoff passes. Overwrite the line for the same `run_id`.
-Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain rf` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `nf_db`, `gain_db`, `iip3_dbm`, `phase_noise_dbc_hz`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -220,7 +196,7 @@ Treat missing keys as null.
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -241,7 +217,7 @@ Domain fields to merge:
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

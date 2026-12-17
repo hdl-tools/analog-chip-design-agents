@@ -118,7 +118,7 @@ the `em` block.)
 ## Escalation (services fix_requests; never opens one)
 EM modeling does not *open* `fix_request`s — it services rf-design-raised ones (see Re-solve /
 Fix-Servicing Mode). When passivity/fit fail after the retry cap, set
-`pending_approval.type="escalation"`, append an escalate `history[]` entry
+`pending_approval.type="escalation"`, record the escalation with `stage-done --decision escalate`
 (`failure_class: spec_violation`, `retry_strategy: escalate` — the solver converged; a non-passive
 or out-of-budget model is a quality/spec failure, not solver non-convergence), report the failing
 frequency/metric and a recommendation (re-mesh, change geometry, or relax the band), and halt.
@@ -144,12 +144,10 @@ frequency/metric and a recommendation (re-mesh, change geometry, or relax the ba
    S-matrix or fit is a hard fail regardless of the error percentage.
 3. Constraint validation (at `em_setup`, skip in re-solve mode): require `constraints.pdk` and a
    geometry source (`design_state.layout.gds` or an explicit dimension/generator spec). On a
-   missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history
-   entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+   missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every convergence / passivity / fit number must be read from the solver's summary output — never
    from the raw field dump.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json`
-   (10-field schema); derive `retry_strategy` from `failure_class` (`convergence|tool_error ⇒
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`convergence|tool_error ⇒
    regenerate`; `spec_violation ⇒ refine`; `spec_gap|resource_limit ⇒ escalate`; `none ⇒ none`).
    Tag `constraint_ref` (the failing frequency/metric or null).
 6. Output: the EM sign-off report and the published Touchstone + fitted lumped model.
@@ -171,37 +169,14 @@ Root Resolution" section.
 Read `<MEM>/em/knowledge.md` (meshing recipes, passivity/fit fixes, de-embedding patterns,
 solver-selection rules, PDK/tool quirks) and `<MEM>/em/run_state.md` (resume) before `em_setup`.
 
-### Write: run state (first action)
-Write `<MEM>/em/run_state.md` with `run_id` (`em_<YYYYMMDD>_<HHMMSS>`), `design_name`, `pdk`,
-`tool`, `start_time`, `last_stage`. Update `last_stage` to the completed stage name only after each
-stage finishes successfully (do not advance it on a failure or loop-back, so resume restarts from
-the last good stage).
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/em/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "em",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "q_factor": null,
-    "srf_ghz": null,
-    "fit_error_pct": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when em_signoff passes. Overwrite the line for the same `run_id`.
-Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain em` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `q_factor`, `srf_ghz`, `fit_error_pct`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -213,8 +188,8 @@ indicated stage. Treat missing keys as null.
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any serviced
-`fix_requests[]` updates (claim/fix transitions in fix-servicing mode) → confirm/append the
-terminal `history[]` entry → write `design_state.tmp` then rename.
+`fix_requests[]` updates (claim/fix transitions in fix-servicing mode) → leave `history[]` to
+`stage-done` → write `design_state.tmp` then rename.
 
 Domain fields to merge (the data dependency rf-design reads):
 ```json
@@ -231,7 +206,7 @@ Domain fields to merge (the data dependency rf-design reads):
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

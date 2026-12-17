@@ -130,9 +130,9 @@ Each stage must return:
 ## Behaviour Rules
 1. Read the `circuit-design` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `topology_selection`, skip in fix-request-servicing mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.pdk`. On any missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. For optional absent keys use schema defaults with a fallback note.
-4. Checkpoint gate (at `design_review` only, skip in fix-request-servicing mode): if `"schematic_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `circuit.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
-5. Per-stage trace: as soon as each stage completes, append its `history[]` entry to `design_state.json` (atomic write, timestamp = that stage's completion time) using the 10-field schema below — never batch the entries at session end, so an interrupted run leaves resumable state; derive `retry_strategy` from `failure_class` via the pipeline-orchestration mapping (`none ⇒ none`). Tag `constraint_ref` when a stage gates on a constraint (e.g. `"specs.phase_margin_deg"`).
+3. Constraint validation (at `topology_selection`, skip in fix-request-servicing mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.pdk`. On any missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt. For optional absent keys use schema defaults with a fallback note.
+4. Checkpoint gate (at `design_review` only, skip in fix-request-servicing mode): if `"schematic_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, print the gate message, and halt without setting `circuit.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
+5. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself) as soon as the stage completes — never batch the calls at session end, so an interrupted run leaves resumable state; `failure_class` sets `retry_strategy` (`none ⇒ none`). Tag `constraint_ref` when a stage gates on a constraint (e.g. `"specs.phase_margin_deg"`).
 6. Output: sign-off record, netlist + layout-sensitivity notes, spec table for circuit-simulation, and the deck-aware LVS source netlist (`circuit.lvs_netlist`, see the skill's schematic_capture rules) that layout and physical verification consume unchanged.
 
 ## Memory
@@ -152,37 +152,14 @@ Root Resolution" section.
 Before `topology_selection`, read `<MEM>/circuit/knowledge.md` (topology pitfalls, sizing
 recipes, PDK quirks) and `<MEM>/circuit/run_state.md` (resume an interrupted run) if present.
 
-### Write: run state (first action)
-Write `<MEM>/circuit/run_state.md` with `run_id` (`circuit_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/circuit/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "circuit",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "dc_gain_db": null,
-    "phase_margin_deg": null,
-    "gbw_hz": null,
-    "power_mw": null,
-    "erc_errors": 0
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when design_review passes. Overwrite the existing line for
-the same `run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain circuit` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -196,7 +173,7 @@ fix-request mode) the target `fix_requests[]` entry. Treat missing keys as null.
 ### Write (after each stage and at session end)
 Atomic read-modify-write: read (or `{}`) → set `design_name`/`created_at` if absent,
 `updated_at` now → set `format_version` to `"1.0"` if absent (never downgrade) → merge the
-domain block → confirm/append the terminal `history[]` entry → write `design_state.tmp` then rename.
+domain block → leave `history[]` to `stage-done` → write `design_state.tmp` then rename.
 
 Domain fields to merge:
 ```json
@@ -214,7 +191,7 @@ Domain fields to merge:
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

@@ -57,10 +57,12 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
   Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
-- Record each stage as it completes with `stage-done --agent analog-infrastructure-orchestrator --domain infrastructure --stage <stage>
+- Record each stage as it completes with `stage-done --agent analog-infrastructure-orchestrator [--domain analog-infrastructure] --stage <stage>
   --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
+  Infrastructure memory is opt-in (see Memory below): pass `--domain analog-infrastructure` only when
+  tracking is on, and omit `--domain` otherwise so no memory record is written.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
   A `*_signoff` proceed (all but architecture_signoff) must pass `--evidence` with the wrap-tool
   `summary_json` of every run it rests on; stage-done re-parses each log and refuses a FAIL, a
@@ -129,8 +131,8 @@ section. `compute_discovery` passes only when `wrap-tool --check` prints `"ok": 
 3. If max iterations exceeded: stop, present full state and an escalation report.
 4. Never auto-run per-tool install scripts — present them; each MISSING tool gets its own `install-<toolname>.sh` in `install-missing-tools/`.
 5. On completion: confirm `tool-manifest.json` written, `wrap-tool --check` ok, `pipeline_config.compute.wrapper` set, the suite's `mcp-adapter.py` + `mcp-session-adapter.py` (next to the real `wrap-tool.py`) present, and all MCP snippets written with resolved absolute paths and printed. Never write wrapper, adapter or submit scripts into the run directory.
-6. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema); derive `retry_strategy` from `failure_class` (`none ⇒ none`). `constraint_ref: null` (infrastructure is constraint-independent).
-7. Checkpoint gate (at `environment_validation` only): if `"environment_validation"` is in `pipeline_config.checkpoints` and not approved, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `environment.signoff=true`.
+6. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`none ⇒ none`). `constraint_ref: null` (infrastructure is constraint-independent).
+7. Checkpoint gate (at `environment_validation` only): if `"environment_validation"` is in `pipeline_config.checkpoints` and not approved, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, print the gate message, and halt without setting `environment.signoff=true`.
 8. Infrastructure memory (opt-in — default off): persist to `<MEM>/analog-infrastructure/` only when `design_state.pipeline_config.track_infrastructure == true` or invoked with `--track-memory`; otherwise skip all `<MEM>/analog-infrastructure/` I/O.
 
 ## Infrastructure Memory (opt-in)
@@ -147,35 +149,19 @@ Root Resolution" section.
 
 
 Enabled when `design_state.pipeline_config.track_infrastructure == true` or invoked with
-`--track-memory`. When enabled, after `environment_validation` upsert one environment-keyed
-record (create-or-replace by `run_id`) into `<MEM>/analog-infrastructure/experiences.jsonl`:
+`--track-memory`; if disabled, skip this section and call `stage-done` without `--domain`.
+When enabled, pass `--domain analog-infrastructure` on every `stage-done` call: it writes
+`<MEM>/analog-infrastructure/run_state.md` and the run's single `experiences.jsonl` line (never
+write either yourself), and sets `signoff_achieved` only on a clean `environment_validation`
+proceed. On `environment_validation`, pass the environment-keyed metrics with `--metrics`:
 ```json
 {
-  "run_id": "infrastructure_<YYYYMMDD>_<HHMMSS>",
-  "timestamp": "<ISO-8601>",
-  "domain": "analog-infrastructure",
-  "design_name": null,
-  "pdk": "<from state if known, else null>",
-  "tool_used": "analog-infrastructure-orchestrator",
-  "environment": { "host": "<host>", "os": "linux|darwin|win32", "os_version": "<uname>", "arch": "x86_64|arm64" },
-  "stages_completed": ["compute_discovery", "tool_discovery", "module_discovery", "tool_installation", "wrapper_deployment", "mcp_configuration", "environment_validation"],
-  "loop_backs": {},
-  "key_metrics": {
-    "tools_detected": 0,
-    "tools_missing": 0,
-    "wrappers_deployed": 0,
-    "mcp_servers_configured": 0,
-    "module_system": "tclmod | none",
-    "tool_versions": { "ngspice": "42", "magic": "8.3", "klayout": "0.28" }
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
+  "tools_detected": 0, "tools_missing": 0, "wrappers_deployed": 0, "mcp_servers_configured": 0,
+  "module_system": "tclmod | none",
+  "tool_versions": { "ngspice": "42", "magic": "8.3", "klayout": "0.28" },
+  "environment": { "host": "<host>", "os": "linux|darwin|win32", "os_version": "<uname>", "arch": "x86_64|arm64" }
 }
 ```
-Set `signoff_achieved: true` only on a clean `environment_validation` PASS. If disabled, skip
-this section entirely.
 
 ## Design State
 
@@ -186,7 +172,7 @@ checkpoint gate. Infrastructure does not depend on upstream domain outputs.
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block →
-confirm/append the terminal `history[]` entry → write `design_state.tmp` then rename.
+leave `history[]` to `stage-done` → write `design_state.tmp` then rename.
 
 Domain fields to merge (`pipeline_config.compute` from `compute_discovery`; keep other
 `pipeline_config` keys):
@@ -204,7 +190,7 @@ Domain fields to merge (`pipeline_config.compute` from `compute_discovery`; keep
 }
 ```
 
-History entry to append:
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

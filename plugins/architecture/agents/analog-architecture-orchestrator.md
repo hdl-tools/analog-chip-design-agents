@@ -120,9 +120,9 @@ Each stage must return:
 ## Behaviour Rules
 1. Read the `analog-architecture` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule for that stage.
-3. Constraint validation (at `spec_capture`): require `constraints.supply.vdd_v` and at least one top-level budget target among `specs.power_mw` / `specs.input_noise_nv_rthz` / `specs.iip3_dbm` (or `rf_specs` equivalents) / `area_um2`. On any missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. `pdk` is optional — note its absence and proceed. For a PLL / feedback-loop chain also require f_ref, the N set, lock time, ripple and power from the spec (raise `spec_gap` if missing) and write them to `constraints.closed_loop`; never invent an ad-hoc key such as `pll_specs`.
-4. Checkpoint gate (at `architecture_signoff` only): if `"architecture_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `architecture.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` using the 10-field schema below; derive `retry_strategy` from `failure_class` via the pipeline-orchestration mapping (`none ⇒ none`, `spec_gap ⇒ escalate`, `spec_violation ⇒ refine`). Tag `constraint_ref` when a stage gates on a constraint (e.g. `"specs.power_mw"`, `"specs.input_noise_nv_rthz"`, `"area_um2"`).
+3. Constraint validation (at `spec_capture`): require `constraints.supply.vdd_v` and at least one top-level budget target among `specs.power_mw` / `specs.input_noise_nv_rthz` / `specs.iip3_dbm` (or `rf_specs` equivalents) / `area_um2`. On any missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt. `pdk` is optional — note its absence and proceed. For a PLL / feedback-loop chain also require f_ref, the N set, lock time, ripple and power from the spec (raise `spec_gap` if missing) and write them to `constraints.closed_loop`; never invent an ad-hoc key such as `pll_specs`.
+4. Checkpoint gate (at `architecture_signoff` only): if `"architecture_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, print the gate message, and halt without setting `architecture.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`none ⇒ none`, `spec_gap ⇒ escalate`, `spec_violation ⇒ refine`). Tag `constraint_ref` when a stage gates on a constraint (e.g. `"specs.power_mw"`, `"specs.input_noise_nv_rthz"`, `"area_um2"`).
 6. Output: signed architecture record, per-block specification contract for circuit-design, and feasibility/risk assessment.
 
 ## Memory
@@ -146,35 +146,14 @@ Before `spec_capture`, read `<MEM>/analog-architecture/knowledge.md` (budgeting 
 pitfalls, process/topology trade-offs) and `<MEM>/analog-architecture/run_state.md` (resume an
 interrupted run) if present.
 
-### Write: run state (first action)
-Write `<MEM>/analog-architecture/run_state.md` with `run_id` (`architecture_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/analog-architecture/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "analog-architecture",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "noise_budget_nv": null,
-    "power_budget_mw": null,
-    "area_estimate_um2": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when architecture_signoff passes. Overwrite the existing
-line for the same `run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain analog-architecture` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -187,7 +166,7 @@ After `<MEM>/analog-architecture/knowledge.md`, read `design_state.json` if it e
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `design_name`/`created_at` if absent,
 `updated_at` now → set `format_version` to `"1.0"` if absent (never downgrade) → merge the
-domain block → confirm/append the terminal `history[]` entry → write `design_state.tmp` then rename.
+domain block → leave `history[]` to `stage-done` → write `design_state.tmp` then rename.
 
 Domain fields to merge (downstream circuit-design reads `architecture.blocks[].specs` as its
 per-block `constraints.specs` source):
@@ -226,7 +205,7 @@ Constraints written by architecture (merge into `constraints`; never overwrite a
 user value): `closed_loop` (closed-loop chains), `parasitic_margin` (always; default guard-band
 from the skill when null), `ground_domains` (when more than one ground/supply domain exists).
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

@@ -131,9 +131,9 @@ dispatches circuit-design.
 ## Behaviour Rules
 1. Read the `circuit-simulation` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every `.measure`-driven spec must be read from the measurement output — never by eye.
-5. Per-stage trace: as soon as each stage completes, append its `history[]` entry to `design_state.json` (atomic write, timestamp = that stage's completion time; never batch at session end) (10-field schema); derive `retry_strategy` from `failure_class` (`none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, `"yield.target_sigma"`).
+5. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, `"yield.target_sigma"`).
 6. Output: sign-off report, spec-compliance table, and any fix_request entries.
 
 ## Memory
@@ -153,37 +153,14 @@ Root Resolution" section.
 Read `<MEM>/sim/knowledge.md` (convergence fixes, solver options, corner pitfalls) and
 `<MEM>/sim/run_state.md` (resume) before `testbench_setup`.
 
-### Write: run state (first action)
-Write `<MEM>/sim/run_state.md` with `run_id` (`sim_<YYYYMMDD>_<HHMMSS>`), `design_name`,
-`pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/sim/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "sim",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "worst_pm_deg": null,
-    "worst_gain_db": null,
-    "mc_yield_sigma": null,
-    "failing_corners": 0,
-    "convergence_failures": 0
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when sim_signoff passes. Overwrite the line for the same
-`run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain sim` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -195,7 +172,7 @@ After `<MEM>/sim/knowledge.md`, read `design_state.json`. Extract `constraints`,
 ### Write (after each stage and at session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -215,7 +192,7 @@ Domain fields to merge:
 lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`. Op-amp fields stay null for
 blocks that have no such spec.
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

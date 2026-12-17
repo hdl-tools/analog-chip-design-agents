@@ -236,25 +236,14 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/reliability/run_state.md` as the **first action**:
-```markdown
-run_id:      reliability_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/reliability/experiences.jsonl`
-keyed by `run_id`. `key_metrics` fields: `em_margin_pct`, `ir_drop_pct`, `esd_violations`. Set
-`signoff_achieved: false` until reliability_signoff passes; then `true`. Create the file and
-parent directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain reliability` call writes `<MEM>/reliability/run_state.md` and upserts this run's
+single line in `<MEM>/reliability/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`em_margin_pct`, `ir_drop_pct`, `esd_violations`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each EM/IR/ESD fix as an
-observation to entity `analog-design-reliability-fixes` after writing to `experiences.jsonl`.
+observation to entity `analog-design-reliability-fixes` after the `stage-done` call.
 Skip silently if absent — the JSONL file is the canonical record.

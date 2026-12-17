@@ -114,9 +114,9 @@ spec on the extracted netlist and opens any performance fix_request.
 ## Behaviour Rules
 1. Read the `parasitic-extraction` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `extraction_setup`): require `design_state.layout.gds`, `constraints.pdk`, and `design_state.physical_verification.signoff` true (extract only a physically-clean layout). On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
-4. Checkpoint gate (at `pex_signoff` only): if `"pex_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, print the gate message, and halt without setting `pex.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema); derive `retry_strategy` from `failure_class` (`tool_error ⇒ regenerate`; `none ⇒ none`). Tag `constraint_ref` (e.g. `"pdk"`, or a fix_request id).
+3. Constraint validation (at `extraction_setup`): require `design_state.layout.gds`, `constraints.pdk`, and `design_state.physical_verification.signoff` true (extract only a physically-clean layout). On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
+4. Checkpoint gate (at `pex_signoff` only): if `"pex_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, print the gate message, and halt without setting `pex.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`tool_error ⇒ regenerate`; `none ⇒ none`). Tag `constraint_ref` (e.g. `"pdk"`, or a fix_request id).
 6. Output: PEX netlist, parasitic/coupling report, the back-annotation map, and the advisory `pex.degradation` record.
 
 ## Memory
@@ -136,35 +136,14 @@ Root Resolution" section.
 Read `<MEM>/extraction/knowledge.md` (extraction-deck settings, coupling-net recipes,
 back-annotation pitfalls) and `<MEM>/extraction/run_state.md` (resume) before `extraction_setup`.
 
-### Write: run state (first action)
-Write `<MEM>/extraction/run_state.md` with `run_id` (`extraction_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/extraction/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "extraction",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "r_count": null,
-    "c_count": null,
-    "coupling_caps": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when pex_signoff passes. Overwrite the line for the same
-`run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain extraction` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `r_count`, `c_count`, `coupling_caps`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -176,7 +155,7 @@ After `<MEM>/extraction/knowledge.md`, read `design_state.json`. Extract `constr
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -199,7 +178,7 @@ Domain fields to merge:
 `degradation` (advisory, never a fix_request): `{advisory: true, estimates: [{metric, corner,
 pre, post_est, delta_pct}], worst_nodes: [{net, c_f}]}`.
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

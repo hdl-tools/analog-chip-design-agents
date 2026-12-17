@@ -131,11 +131,9 @@ analog-pipeline-orchestrator dispatches the servicer.
 3. Constraint validation (at `em_analysis`, skip in re-validation mode): require
    `design_state.layout.gds`, `design_state.pex.netlist` (or `post_layout`), `constraints.pdk`,
    and `constraints.supply.vdd_v`. On a missing required key, set
-   `pending_approval.type="constraint_gap"`, append an escalate history entry
-   (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+   `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every margin/violation count must be read from the tool's summary output — never by eye.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json`
-   (10-field schema); derive `retry_strategy` from `failure_class` (`drc_lvs|tool_error ⇒
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`drc_lvs|tool_error ⇒
    regenerate`; `spec_violation|reliability ⇒ refine`; `none ⇒ none`). Tag `constraint_ref` (the
    violated limit/spec or a fix_request id).
 6. Output: reliability sign-off report, EM/IR/ESD/latch-up/aging tables, and any fix_request entries.
@@ -157,35 +155,14 @@ Root Resolution" section.
 Read `<MEM>/reliability/knowledge.md` (EM/IR/ESD/latch-up/aging patterns, PDK/tool quirks) and
 `<MEM>/reliability/run_state.md` (resume) before `em_analysis`.
 
-### Write: run state (first action)
-Write `<MEM>/reliability/run_state.md` with `run_id` (`reliability_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/reliability/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "reliability",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "em_margin_pct": null,
-    "ir_drop_pct": null,
-    "esd_violations": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when reliability_signoff passes. Overwrite the line for the same
-`run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain reliability` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `em_margin_pct`, `ir_drop_pct`, `esd_violations`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -197,7 +174,7 @@ target `fix_requests[]` entry. Treat missing keys as null.
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -212,7 +189,7 @@ Domain fields to merge:
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

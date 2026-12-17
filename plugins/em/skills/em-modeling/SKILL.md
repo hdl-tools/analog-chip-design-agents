@@ -273,25 +273,14 @@ validation entirely when invoked in re-solve / fix-servicing mode.
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/em/run_state.md` as the **first action**:
-```markdown
-run_id:      em_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/em/experiences.jsonl` keyed by
-`run_id`. `key_metrics` fields: `q_factor`, `srf_ghz`, `fit_error_pct`. Set
-`signoff_achieved: false` until em_signoff passes; then `true`. Create the file and parent
-directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain em` call writes `<MEM>/em/run_state.md` and upserts this run's
+single line in `<MEM>/em/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`q_factor`, `srf_ghz`, `fit_error_pct`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each meshing / passivity / fit fix
-as an observation to entity `analog-design-em-fixes` after writing to `experiences.jsonl`. Skip
+as an observation to entity `analog-design-em-fixes` after the `stage-done` call. Skip
 silently if absent — the JSONL file is the canonical record.

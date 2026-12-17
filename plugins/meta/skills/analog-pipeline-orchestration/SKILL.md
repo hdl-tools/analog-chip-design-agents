@@ -394,8 +394,8 @@ failure-driven `pending_approval` (type `escalation`).
 1. **Skip the gate in fix-request-servicing mode** (a `fix_request.id` was passed).
 2. Read `pipeline_config.checkpoints`. If the orchestrator's sign-off stage name appears in
    the list **and** not in `approved_checkpoints[].stage`: atomic RMW — set `pending_approval`
-   with `type: "checkpoint"`, append a `history[]` entry with `decision: "await_approval"`,
-   `failure_class: "none"`, `retry_strategy: "none"`, `suggested_next_step: "escalate"`; do
+   with `type: "checkpoint"`, record the stage with `stage-done --decision await_approval`
+   (`failure_class` `none`, `--next escalate`; it appends the `history[]` entry); do
    **not** set `signoff=true`; print the gate message and halt.
 3. On re-invocation: if the stage now appears in `approved_checkpoints[]`, clear
    `pending_approval` (set null) and proceed to set `signoff=true`.
