@@ -67,7 +67,7 @@ bash install.sh          # macOS / Linux / Git Bash
 If you only need specific domains, install them from inside Claude Code:
 
 ```text
-/plugin marketplace add github:chuanseng-ng/analog-chip-design-agents
+/plugin marketplace add github:hdl-tools/analog-chip-design-agents
 /plugin install analog-design-circuit@analog-chip-design-agents
 /plugin install analog-design-simulation@analog-chip-design-agents
 ```

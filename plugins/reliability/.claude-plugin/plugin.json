@@ -1,13 +1,13 @@
 {
   "name": "analog-design-reliability",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Electromigration, IR-drop, ESD, latch-up and aging (HCI/NBTI) analysis and sign-off",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/reliability"

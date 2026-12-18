@@ -4,10 +4,10 @@
 > 16 plugins · 14 design domains + infrastructure + meta pipeline orchestrator ·
 > open-source **and** proprietary EDA tool coverage.
 
-[![Validate](https://github.com/chuanseng-ng/analog-chip-design-agents/actions/workflows/validate.yml/badge.svg)](https://github.com/chuanseng-ng/analog-chip-design-agents/actions/workflows/validate.yml)
+[![Validate](https://github.com/hdl-tools/analog-chip-design-agents/actions/workflows/validate.yml/badge.svg)](https://github.com/hdl-tools/analog-chip-design-agents/actions/workflows/validate.yml)
 
 This marketplace mirrors the architecture of
-[`digital-chip-design-agents`](https://github.com/chuanseng-ng/digital-chip-design-agents),
+[`digital-chip-design-agents`](https://github.com/hdl-tools/digital-chip-design-agents),
 re-targeted to the analog/mixed-signal + RF flow.
 
 ---

@@ -8,7 +8,7 @@ description: >
   cap is exhausted RF opens a cross-domain fix_request (circuit-design for device rework, em-modeling
   for a passive shortfall) and reads the EM-modeling passive model as a data dependency.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

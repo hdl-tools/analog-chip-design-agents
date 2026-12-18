@@ -6,7 +6,7 @@ description: >
   sign-off. Use when verifying an analog block's specs across corners, debugging
   convergence, or closing Monte-Carlo yield on a SPICE netlist.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

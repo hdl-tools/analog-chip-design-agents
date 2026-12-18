@@ -8,7 +8,7 @@ description: >
   stage-local (passivity/fit → meshing/geometry_definition); passivity is a hard gate; a fundamental
   geometry/stackup gap escalates.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

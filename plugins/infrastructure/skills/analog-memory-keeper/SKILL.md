@@ -5,7 +5,7 @@ description: >
   for the analog design agents. Use after enough runs accumulate to merge new convergence
   fixes, sizing recipes, PDK quirks, and tool flags into the Tier-2 knowledge file.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

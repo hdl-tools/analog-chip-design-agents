@@ -6,7 +6,7 @@ description: >
   analog/mixed-signal block against its digital control across corners, or re-validating
   after a model/circuit fix. Opens fix_requests routed to behavioral-modeling or circuit-design.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

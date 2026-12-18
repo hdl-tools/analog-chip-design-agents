@@ -6,7 +6,7 @@ description: >
   signed-off analog/RF blocks into a mixed-signal top, or re-validating after an integration fix.
   Opens fix_requests routed to custom-layout, circuit-design, or behavioral-modeling.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---
