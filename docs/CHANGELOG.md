@@ -263,7 +263,20 @@
   `analog-architecture/` and `analog-infrastructure/` (seed dirs unchanged; old dirs in the
   central analog root are renamed on first resolution). `distill.py` domain names follow.
 
-## [Unreleased] — feat/predictive-pdks: add freepdk45 + asap7
+## [1.1.0] — 2026-06-09 — central memory root
+
+No changelog entry was written at release time; this one is rebuilt from the commits
+between `v1.0.3` and `v1.1.0`.
+
+- **Machine-level memory root.** Agent memory moves out of the working directory into a
+  central root shared by every project; the repo's `memory/` becomes the seed the installers
+  copy in.
+- **Explicit memory root honoured verbatim.** A root given explicitly is used as given and
+  not auto-created.
+- **Docs.** A two-tier memory system overview (`docs/memory_system.md`), linked from the
+  README.
+
+## [1.0.3] — 2026-06-07 — feat/predictive-pdks: add freepdk45 + asap7
 
 ### Added
 
@@ -280,7 +293,7 @@
   target — `ihp-sg13g2` remains the open RF/SiGe PDK. `design_state.schema.json` needs
   no change (`pdk` is a free-form string).
 
-## [Unreleased] — feat/agent-auto-detect: detect the AI agent platform and install natively
+## [1.0.3] — 2026-06-07 — feat/agent-auto-detect: detect the AI agent platform and install natively
 
 ### Added
 
@@ -321,7 +334,24 @@
 - **`README.md`** documents auto-detection, the `--yes` flag, per-IDE explicit
   install, and that the npm path installs every supported target with no Python.
 
-## [Unreleased] — Repo quality: schema, tests & end-to-end harness
+## [1.0.2] — 2026-06-06 — npm trusted publishing
+
+Rebuilt from the commits between `v1.0.1` and `v1.0.2`.
+
+- **npm publishing through OIDC trusted publishing.** The release workflow publishes without
+  a stored npm token.
+
+## [1.0.1] — 2026-06-06 — npm package and release workflow
+
+Rebuilt from the commits between `v1.0.0` and `v1.0.1`.
+
+- **npm package.** `npx analog-chip-design-agents` installs the suite; pushing a tag builds
+  and publishes a release.
+- **Pinned actions.** Every GitHub Action in the workflows is pinned to a commit SHA.
+- **Hardening.** setup-node input fixed, tag handling hardened, `--ide` guarded.
+- **Docs.** PLAN, FUTURE_WORK and the README updated to match the finished implementation.
+
+## [1.0.0] — 2026-06-06 — Repo quality: schema, tests & end-to-end harness
 
 ### Added
 
@@ -350,7 +380,7 @@
   [`pdk_support.md`](pdk_support.md) makes the detect-only vs run-in-loop boundary explicit
   (partially addresses the deferred *deeper tool / PDK coverage* item).
 
-## [Unreleased] — Phase 7: RF/EM cross-domain integration
+## [1.0.0] — 2026-06-06 — Phase 7: RF/EM cross-domain integration
 
 ### Added
 
@@ -387,7 +417,7 @@
   The remaining deferred items are the end-to-end validation harness and deeper tool/PDK coverage.
 - `ides/` regenerated from the updated RF/EM SKILLs via `tools/export_ides.py`.
 
-## [Unreleased] — Phase 6: integration & polish
+## [1.0.0] — 2026-06-06 — Phase 6: integration & polish
 
 ### Added
 
@@ -430,7 +460,7 @@
   (see [`FUTURE_WORK.md`](FUTURE_WORK.md)); only `ams-integration` gains meta wiring in this phase.
 - All 16 plugins are now fully implemented — Phase 6 completes the roadmap.
 
-## [Unreleased] — Phase 5: RF & EM
+## [1.0.0] — 2026-06-06 — Phase 5: RF & EM
 
 ### Added
 
@@ -465,7 +495,7 @@
   as a deferred enhancement in [`FUTURE_WORK.md`](FUTURE_WORK.md).
 - The remaining 1 domain (Phase 6: `ams-integration`) stays **skeleton** SKILL/orchestrator.
 
-## [Unreleased] — Phase 4: sign-off depth
+## [1.0.0] — 2026-06-06 — Phase 4: sign-off depth
 
 ### Added
 
@@ -492,7 +522,7 @@
 - The remaining 3 domains (Phases 5–6: `rf`, `em`, `ams-integration`) stay **skeleton**
   SKILL/orchestrators. *(Phase 5 since implemented `rf` and `em`; only `ams-integration` remains.)*
 
-## [Unreleased] — Phase 3: physical-design tier
+## [1.0.0] — 2026-06-06 — Phase 3: physical-design tier
 
 ### Added
 
@@ -529,7 +559,7 @@
 
 - The remaining 5 domains (Phases 4–6) stay **skeleton** SKILL/orchestrators.
 
-## [Unreleased] — Phase 2: architecture, modeling & AMS verification
+## [1.0.0] — 2026-06-06 — Phase 2: architecture, modeling & AMS verification
 
 ### Added
 
@@ -564,7 +594,7 @@
 
 - The remaining 9 domains (Phases 3–6) stay **skeleton** SKILL/orchestrators.
 
-## [Unreleased] — Phase 1: core analog spine
+## [1.0.0] — 2026-06-06 — Phase 1: core analog spine
 
 ### Added
 
@@ -598,7 +628,7 @@
 - The other 12 domains remain Phase 0 skeletons until their implementation phase (PLAN.md §12).
 - Provisional §13 defaults from Phase 0 are unchanged (prefix `analog-design-`, 16 plugins, MIT, sky130-primary).
 
-## [Unreleased] — Phase 0: skeleton & conventions
+## [1.0.0] — 2026-06-06 — Phase 0: skeleton & conventions
 
 ### Added
 
