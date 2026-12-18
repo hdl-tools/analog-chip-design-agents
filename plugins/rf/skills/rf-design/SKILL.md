@@ -287,7 +287,8 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
   block) — the spec(s) to close
 - `constraints.pdk` — device models / passive layer stack
 
-`constraints.corners.process` falls back to `["tt"]` with a WARN if absent. Skip constraint
+`constraints.corners` falls back to the pipeline's default corner set (TT/SS/FF/SF/FS ×
+−40/27/125 °C × supply ±10 %) with a WARN if absent. Skip constraint
 validation entirely when invoked in re-run / fix-servicing mode (a `fix_request.id` or a serviced
 em re-solve reference was passed in the prompt).
 

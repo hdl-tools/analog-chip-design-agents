@@ -2,6 +2,20 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Changed (default corners and Monte Carlo)
+
+- **Default sign-off corner set.** When the SPEC gives no corners, simulation and post-layout
+  sign-off sweep TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 % instead of the nominal corner.
+  `corners.process` is no longer a hard-fail constraint.
+- **RC corner pairing.** Post-layout pairs SS-hot with Cworst/RCworst, FF-cold with
+  Cbest/RCbest and every other point with typical; extraction writes one netlist per RC corner
+  (`pex.netlists_by_rc`) and lists any the PDK lacks (`pex.rc_corners_missing`).
+- **Monte Carlo policy.** At least 200 samples at each spec's worst corner (default
+  `mc_samples` was 1000 with no corner rule); a spec passes when mean − 3σ (min limit) or
+  mean + 3σ (max limit) meets it.
+- The SPEC wins key by key; `spec_capture` tags `constraints.corners` / `yield` with
+  `source: spec | default | mixed`. The schema (both copies) describes the new keys.
+
 ### Fixed (sign-off)
 
 - **Evidence-backed sign-off.** A `*_signoff` stage recorded with `--decision proceed` (all but

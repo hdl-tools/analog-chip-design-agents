@@ -255,7 +255,7 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 - `constraints.pdk` — for top-level LVS and the IO/ESD ring
 
 **Optional (schema defaults apply when absent):**
-- `constraints.corners` (top-level AMS sweep matrix defaults to the nominal corner when absent)
+- `constraints.corners` (top-level AMS sweep matrix defaults to the pipeline's default corner set when absent: TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 %)
 
 Skip constraint validation entirely when invoked in re-validation / fix-request-servicing mode
 (a `fix_request.id` was passed in the prompt).
