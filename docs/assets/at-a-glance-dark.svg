@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="t d">
+<title id="t">analog-chip-design-agents at a glance</title>
+<desc id="d">16 plugins: 14 design domains + infrastructure + meta; 16 orchestrator agents: one per plugin, each paired with a skill; 8 tape-out sign-offs: architecture → tape-out enforced by stage-done; 5 PDKs: sky130 · gf180mcu · ihp-sg13g2 freepdk45 · asap7 (predictive); 6 AI assistants: Claude Code · Copilot · Gemini OpenCode · Codex · ChipAgents; 181 tests: gates, wrappers, adapters, installers, e2e</desc>
+<rect width="960" height="300" rx="12" fill="#0b0b0b"/>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}</style>
+<rect x="24.0" y="24" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="24.0" y="42" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="46.0" y="82" font-size="40" font-weight="600" fill="#efefef">16</text>
+<text x="102.0" y="80" font-size="17" font-weight="600" fill="#efefef">plugins</text>
+<text x="46.0" y="108" font-size="12.5" fill="#9c9c9c">14 design domains + infrastructure + meta</text>
+<rect x="333.3" y="24" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="333.3" y="42" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="355.3" y="82" font-size="40" font-weight="600" fill="#efefef">16</text>
+<text x="411.3" y="80" font-size="17" font-weight="600" fill="#efefef">orchestrator agents</text>
+<text x="355.3" y="108" font-size="12.5" fill="#9c9c9c">one per plugin, each paired with a skill</text>
+<rect x="642.7" y="24" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="642.7" y="42" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="664.7" y="82" font-size="40" font-weight="600" fill="#efefef">8</text>
+<text x="697.7" y="80" font-size="17" font-weight="600" fill="#efefef">tape-out sign-offs</text>
+<text x="664.7" y="108" font-size="12.5" fill="#9c9c9c">architecture → tape-out</text>
+<text x="664.7" y="125" font-size="12.5" fill="#9c9c9c">enforced by stage-done</text>
+<rect x="24.0" y="156" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="24.0" y="174" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="46.0" y="214" font-size="40" font-weight="600" fill="#efefef">5</text>
+<text x="79.0" y="212" font-size="17" font-weight="600" fill="#efefef">PDKs</text>
+<text x="46.0" y="240" font-size="12.5" fill="#9c9c9c">sky130 · gf180mcu · ihp-sg13g2</text>
+<text x="46.0" y="257" font-size="12.5" fill="#9c9c9c">freepdk45 · asap7 (predictive)</text>
+<rect x="333.3" y="156" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="333.3" y="174" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="355.3" y="214" font-size="40" font-weight="600" fill="#efefef">6</text>
+<text x="388.3" y="212" font-size="17" font-weight="600" fill="#efefef">AI assistants</text>
+<text x="355.3" y="240" font-size="12.5" fill="#9c9c9c">Claude Code · Copilot · Gemini</text>
+<text x="355.3" y="257" font-size="12.5" fill="#9c9c9c">OpenCode · Codex · ChipAgents</text>
+<rect x="642.7" y="156" width="293.3" height="116" rx="10" fill="#191919" stroke="#2e2e2e"/>
+<rect x="642.7" y="174" width="4" height="80" rx="2" fill="#338ced"/>
+<text x="664.7" y="214" font-size="40" font-weight="600" fill="#efefef">181</text>
+<text x="743.7" y="212" font-size="17" font-weight="600" fill="#efefef">tests</text>
+<text x="664.7" y="240" font-size="12.5" fill="#9c9c9c">gates, wrappers, adapters, installers, e2e</text>
+</svg>
