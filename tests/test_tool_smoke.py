@@ -2,9 +2,10 @@
 
 Exercises the actual EDA-tool path — ``plugins/infrastructure/tools/wrap-ngspice.sh``
 running a tiny, PDK-independent deck — rather than only detecting the tool. The
-ngspice-dependent test is skipped where the binary is unavailable (e.g. most CI
-runners), so it never makes CI flaky; an always-on guard still verifies the worked
-example and wrapper are present and wired.
+ngspice-dependent test is skipped where the binary is unavailable; CI's
+``ngspice-smoke`` job installs ngspice and fails if that test is skipped, while the
+main pytest job runs without it so the missing-tool fallback stays covered. An
+always-on guard still verifies the worked example and wrapper are present and wired.
 """
 
 from __future__ import annotations

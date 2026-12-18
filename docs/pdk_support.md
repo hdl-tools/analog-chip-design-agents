@@ -60,7 +60,7 @@ tools it ships decks and models for. Treat it as **detect-only** from the suite'
 
 | Tool | Wrapper | Status |
 |------|---------|--------|
-| ngspice | `plugins/infrastructure/tools/wrap-ngspice.sh` | **smoke** — `tests/test_tool_smoke.py` runs a PDK-independent divider deck (`examples/designs/ldo_pm/smoke/divider.sp`) when ngspice is installed. |
+| ngspice | `plugins/infrastructure/tools/wrap-ngspice.sh` | **smoke** — `tests/test_tool_smoke.py` runs a PDK-independent divider deck (`examples/designs/ldo_pm/smoke/divider.sp`) when ngspice is installed; CI runs it on every push and PR in the `ngspice-smoke` job. |
 | Xyce | `wrap-xyce.sh` | detect-only |
 | Magic | `wrap-magic.sh` | detect-only |
 | KLayout | `wrap-klayout.sh` | detect-only |

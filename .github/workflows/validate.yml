@@ -254,3 +254,33 @@ jobs:
 
       - name: Run pytest
         run: python3 -m pytest tests/ -q
+
+  ngspice-smoke:
+    # Runs the one test that drives a real EDA tool: wrap-ngspice.sh on a PDK-independent
+    # divider deck. The tests job above keeps ngspice absent so the wrapper's missing-tool
+    # fallback is still exercised there.
+    name: ngspice smoke (real tool)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.11"
+
+      - name: Install ngspice and pytest
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ngspice
+          ngspice --version | head -n 2
+          pip install --quiet pytest
+
+      - name: Run the ngspice smoke test
+        # Fail, rather than pass quietly, if the real-tool test is skipped.
+        run: |
+          set -o pipefail
+          python3 -m pytest tests/test_tool_smoke.py -v -rs | tee smoke.log
+          grep -q "test_ngspice_wrapper_runs_divider PASSED" smoke.log
