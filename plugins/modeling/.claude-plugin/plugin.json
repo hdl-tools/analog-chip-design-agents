@@ -1,13 +1,13 @@
 {
   "name": "analog-design-modeling",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Verilog-A/AMS, VHDL-AMS and SystemVerilog real-number modeling, OSDI compilation, connect modules",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/behavioral-modeling"

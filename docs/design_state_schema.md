@@ -78,14 +78,20 @@ documented per-skill defaults when a key is absent.
       "evm_pct": 3
     },
 
-    "corners": {                        // PVT + analog statistical
+    "corners": {                        // PVT + analog statistical; values below are the pipeline default
+      "source": "default",              // spec | default | mixed
       "process": ["tt", "ss", "ff", "sf", "fs"],
       "mismatch": true,
       "temp_c": [-40, 27, 125],
-      "voltage_pct": [-10, 0, 10]
+      "voltage_pct": [-10, 0, 10],
+      "rc": [                           // post-layout RC pairing, first match wins
+        { "process": "ss", "temp_c": 125, "rc_corners": ["cworst", "rcworst"] },
+        { "process": "ff", "temp_c": -40, "rc_corners": ["cbest", "rcbest"] },
+        { "process": "*",  "temp_c": "*", "rc_corners": ["typical"] }
+      ]
     },
 
-    "yield":   { "target_sigma": 3, "mc_samples": 1000 },
+    "yield":   { "source": "default", "target_sigma": 3, "mc_samples": 200, "mc_corners": "worst" },
     "area_um2": 50000,
     "pdk": "sky130",                    // sky130 | gf180mcu | ihp-sg13g2 | freepdk45 (predictive) | asap7 (predictive) | <proprietary, detect-only>
 
@@ -115,11 +121,16 @@ documented per-skill defaults when a key is absent.
 ### Required vs optional
 
 - **Required at the first design stage** (hard-fail / escalate if missing):
-  `supply.vdd_v`, at least one entry in `specs` (or `rf_specs` for RF blocks),
-  `corners.process` (≥ 1), and `pdk`.
+  `supply.vdd_v`, at least one entry in `specs` (or `rf_specs` for RF blocks), and `pdk`.
 - **Optional** (per-skill defaults apply): individual `specs`/`rf_specs` fields not
-  relevant to the block, `yield.target_sigma` (default 3), `area_um2`,
-  `corners.temp_c` / `voltage_pct`.
+  relevant to the block, `area_um2`, and `corners` / `yield`.
+- **Default corner set and Monte Carlo policy** (when the SPEC is silent; the SPEC wins key by key):
+  - PVT: process TT/SS/FF/SF/FS × −40/27/125 °C × supply −10/0/+10 %.
+  - RC (post-layout): SS-hot with Cworst and RCworst, FF-cold with Cbest and RCbest, every other point with typical.
+  - Monte Carlo: ≥ 200 samples at the worst corner of each spec; a spec passes when mean − 3σ (min limit) or
+    mean + 3σ (max limit) meets it.
+
+  The pipeline-orchestration skill defines it (§Default sign-off corner set and Monte Carlo policy).
 
 ### Closed-loop results
 

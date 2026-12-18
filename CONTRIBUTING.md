@@ -16,7 +16,7 @@ name: skill-name
 description: >
   One-sentence description for Claude Code's skill discovery.
 version: x.y.z
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---
@@ -77,9 +77,9 @@ Each `plugins/<domain>/.claude-plugin/plugin.json` repeats the same `author`,
 isolation. Canonical values:
 
 ```json
-"author":     { "name": "chuanseng-ng", "url": "https://github.com/chuanseng-ng" },
-"homepage":   "https://github.com/chuanseng-ng/analog-chip-design-agents",
-"repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+"author":     { "name": "hdl-tools", "url": "https://github.com/hdl-tools" },
+"homepage":   "https://github.com/hdl-tools/analog-chip-design-agents",
+"repository": "https://github.com/hdl-tools/analog-chip-design-agents",
 "license":    "MIT"
 ```
 

@@ -6,7 +6,7 @@ description: >
   sign-off. Use when verifying an analog block's specs across corners, debugging
   convergence, or closing Monte-Carlo yield on a SPICE netlist.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---
@@ -169,7 +169,7 @@ analog-pipeline-orchestrator.
 ## Stage: corner_analysis
 
 ### Domain Rules
-1. Sweep all process corners in `design_state.constraints.corners.process` × temperature (`corners.temp_c`) × supply (`corners.voltage_pct`).
+1. Sweep all process corners in `design_state.constraints.corners.process` × temperature (`corners.temp_c`) × supply (`corners.voltage_pct`). Where the SPEC gave none, use the default set in [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md): TT/SS/FF/SF/FS × −40/27/125 °C × supply −10/0/+10 %. Never fall back to a nominal-only sweep.
 2. Re-run AC/tran/noise `.measure` at every corner; collect the worst case per spec.
 3. Flag the limiting corner for each spec (e.g. PM worst at SS/125C/Vmin).
 4. A spec failing at any corner that the testbench cannot fix is a **`spec_violation`** → open a `fix_request`.
@@ -260,14 +260,14 @@ entry. For any other block, record the stage as not applicable, with the reason.
 ## Stage: monte_carlo
 
 ### Domain Rules
-1. Run Monte-Carlo (process + mismatch) for `design_state.constraints.yield.mc_samples` samples.
+1. Run Monte-Carlo (process + mismatch) at the worst corner of each spec found in `corner_analysis` (`constraints.yield.mc_corners`, default `"worst"`), with at least `design_state.constraints.yield.mc_samples` samples per corner (default 200). Specs that share a worst corner share one run. See [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md).
 2. Compute mean, sigma, and Cpk for offset, gain, PM, and other sensitive specs.
-3. Estimate yield sigma vs `design_state.constraints.yield.target_sigma`; report the limiting spec.
+3. Apply the pass rule per spec at its worst corner, with k = `constraints.yield.target_sigma` (default 3): a min limit passes when mean − k·σ ≥ limit, a max limit when mean + k·σ ≤ limit, a two-sided spec checks both; a typ-only figure is reported, not gated. Report the yield sigma (the smallest signed margin in σ) and the limiting spec.
 4. A yield miss the testbench cannot resolve is a **`yield`** failure → open a `fix_request`.
 5. When one sample is a long run (e.g. a closed-loop lock transient) and `mc_samples` does not fit the compute budget, run the largest affordable transistor-level MC on the closed-loop metrics, cover the rest with a model-based MC fed by transistor-extracted parameters, and report both sample counts and the resulting confidence; never cut `mc_samples` silently.
 
 ### QoR Metrics to Evaluate
-- Yield sigma ≥ `design_state.constraints.yield.target_sigma` (default: 3)
+- Every gated spec passes mean ∓ k·σ at its worst corner, k = `design_state.constraints.yield.target_sigma` (default: 3), with ≥ `mc_samples` samples (default: 200) per worst corner
 - Offset/mismatch within `specs.offset_mv_max`
 
 ### Output Required
@@ -286,7 +286,7 @@ entry. For any other block, record the stage as not applicable, with the reason.
 | Closed loop (when `constraints.closed_loop` set) | every (corner, N) in `sim.closed_loop` passes lock time, ripple, PM, power |
 | Power-up (blocks the `power_up` stage applies to) | every (corner, ramp, sequence) row in `sim.power_up` has `pass: true`; POR / brown-out thresholds within `constraints.power_up` |
 | Parasitic margin | specs met with `constraints.parasitic_margin` applied |
-| Monte-Carlo yield | ≥ `design_state.constraints.yield.target_sigma` |
+| Monte-Carlo yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst corner, ≥ `mc_samples` samples per corner |
 | Convergence | clean across all runs |
 
 ### Failure Escalation
@@ -308,12 +308,12 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 **Required at entry (`testbench_setup`) — hard-fail if missing:**
 - `constraints.supply.vdd_v`
 - at least one non-null entry in `constraints.specs` (or `constraints.rf_specs`)
-- `constraints.corners.process` (≥ 1 entry)
 
 **Optional (schema defaults apply when absent):**
 - `constraints.specs.phase_margin_deg` (default: 60)
-- `constraints.corners.temp_c` (default: `[27]`), `constraints.corners.voltage_pct` (default: `[0]`)
-- `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 1000)
+- `constraints.corners.process` (default: `["tt","ss","ff","sf","fs"]`), `constraints.corners.temp_c` (default: `[-40, 27, 125]`), `constraints.corners.voltage_pct` (default: `[-10, 0, 10]`)
+- `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 200 per worst corner), `constraints.yield.mc_corners` (default: `"worst"`)
+- These defaults are the pipeline's default corner set and Monte Carlo policy; apply them with a WARN in the history `reason`
 - `constraints.closed_loop`, `constraints.parasitic_margin` — gate on them when set
 - `constraints.power_up` (ramp times, sequences, start-up time, POR / brown-out limits); ramps default to 1 µs and 10 ms and sequences to every order when absent; a POR / brown-out block without thresholds is a `spec_gap`
 

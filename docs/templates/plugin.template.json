@@ -1,10 +1,10 @@
 {
   "name": "analog-design-<domain>",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "One-line description of the domain.",
-  "author": { "name": "chuanseng-ng", "url": "https://github.com/chuanseng-ng" },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "author": { "name": "hdl-tools", "url": "https://github.com/hdl-tools" },
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": ["./skills/<skill-folder-name>"],
   "agents": ["./agents/<domain>-orchestrator.md"]
