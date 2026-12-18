@@ -1,6 +1,6 @@
 {
   "name": "analog-design-infrastructure",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Analog/RF tool detection, JSON output wrappers, MCP config, and memory distillation",
   "author": {
     "name": "hdl-tools",

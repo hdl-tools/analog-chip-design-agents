@@ -7,7 +7,7 @@ description: >
   service an rf-design fix_request (route_to: em-modeling) by re-solving the passive. Loop-backs are
   stage-local (passivity/fit → meshing/geometry_definition); passivity is a hard gate; a fundamental
   geometry/stackup gap escalates.
-version: 1.1.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

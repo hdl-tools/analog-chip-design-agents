@@ -1,6 +1,6 @@
 {
   "name": "analog-design-ams-integration",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Mixed-signal top assembly, boundary/connect rules, chip-level AMS sim and power intent",
   "author": {
     "name": "hdl-tools",

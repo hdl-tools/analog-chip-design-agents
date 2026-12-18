@@ -5,7 +5,7 @@ description: >
   AMS simulation, and check power intent through integration sign-off. Use when integrating
   signed-off analog/RF blocks into a mixed-signal top, or re-validating after an integration fix.
   Opens fix_requests routed to custom-layout, circuit-design, or behavioral-modeling.
-version: 1.1.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

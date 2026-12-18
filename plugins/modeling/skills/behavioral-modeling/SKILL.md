@@ -5,7 +5,7 @@ description: >
   and SystemVerilog real-number models — plus the connect modules that bridge analog and
   digital domains. This is the analog-HDL core of the marketplace. Use when building a fast,
   accurate model of an analog block for AMS verification or system simulation.
-version: 1.1.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

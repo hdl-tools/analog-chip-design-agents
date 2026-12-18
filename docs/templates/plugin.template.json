@@ -1,6 +1,6 @@
 {
   "name": "analog-design-<domain>",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "One-line description of the domain.",
   "author": { "name": "hdl-tools", "url": "https://github.com/hdl-tools" },
   "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",

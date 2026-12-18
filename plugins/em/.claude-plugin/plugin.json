@@ -1,6 +1,6 @@
 {
   "name": "analog-design-em",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Electromagnetic solving for passives/antennas, S-parameter extraction and lumped-model fitting",
   "author": {
     "name": "hdl-tools",

@@ -5,7 +5,7 @@ description: >
   chain, allocate per-block specifications, and assess feasibility before circuit design
   begins. Use when planning a receiver front-end, data-converter front-end, sensor AFE,
   PLL/clock, or PMIC from a system spec down to a per-block specification contract.
-version: 1.1.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

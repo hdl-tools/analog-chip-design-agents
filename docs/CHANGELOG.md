@@ -1,12 +1,13 @@
 # Changelog
 
-## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
+## [1.2.0] — 2026-12-18 — independent review: sign-off gates, tooling, installers, docs
 
 ### Changed (version)
 
-- **Version 1.1.0 everywhere.** `package.json`, the marketplace metadata, all 16 plugin
+- **Version 1.2.0 everywhere.** `package.json`, the marketplace metadata, all 16 plugin
   manifests and skill front matter, the plugin and skill templates, the MCP adapters' default
-  `serverInfo` version and the bug-report placeholder now say 1.1.0, matching the `v1.1.0` tag.
+  `serverInfo` version and the bug-report placeholder now say 1.2.0. They had said 1.0.0
+  although `v1.1.0` was already released.
 
 ### Added (power-up and chip DRC/ERC gates)
 
@@ -154,7 +155,7 @@
 - Requirements (Python at run time), runtime helpers, central memory location, the full
   `design_state.json` key list, history/evidence fields, CI naming rules and local `pytest`.
 
-## [Unreleased] — chipagents-pll-gaps: ChipAgents install + name collisions
+## [1.2.0] — 2026-12-18 — chipagents-pll-gaps: ChipAgents install + name collisions
 
 ### Changed
 

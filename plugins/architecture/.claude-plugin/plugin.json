@@ -1,6 +1,6 @@
 {
   "name": "analog-design-architecture",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Signal-chain budgeting, per-block spec allocation, and feasibility for analog/mixed-signal",
   "author": {
     "name": "hdl-tools",

@@ -1,6 +1,6 @@
 {
   "name": "analog-design-physical-verification",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "DRC, LVS, antenna/ERC and density/DFM sign-off against foundry decks",
   "author": {
     "name": "hdl-tools",

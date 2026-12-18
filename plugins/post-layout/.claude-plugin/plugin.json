@@ -1,6 +1,6 @@
 {
   "name": "analog-design-post-layout",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Post-PEX corner and Monte-Carlo simulation, spec re-verification, and tape-out gating",
   "author": {
     "name": "hdl-tools",

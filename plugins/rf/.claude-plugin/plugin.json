@@ -1,6 +1,6 @@
 {
   "name": "analog-design-rf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "RF/mmWave design \u2014 S-parameter, harmonic balance, Pnoise/PAC, IP3 and load-pull",
   "author": {
     "name": "hdl-tools",
