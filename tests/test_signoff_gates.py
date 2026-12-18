@@ -255,6 +255,7 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
     mem = tmp_path / "mem"
     mem.mkdir()
     st = {"format_version": "1.0",
+          "pipeline_config": {"required_signoffs": ["tapeout_signoff"]},
           "architecture": {"loop_budget": {"requires_simulation": ["pm_deg"]}},
           "post_layout": {"closed_loop": [{"corner": "ss", "n": 40, "pm_deg": 52,
                                            "pm_deg_source": "analytic"}]}}
@@ -267,3 +268,68 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
     st["post_layout"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
+# ---- tape-out gate: pipeline_config.required_signoffs ------------------------------------------
+
+def _h(stage, decision="proceed", evidence=True):
+    return {"stage": stage, "decision": decision, "agent": "x",
+            "evidence": [{"summary_json": "s.json"}] if evidence else None}
+
+
+def _tapeout(tmp_path, state, stage="tapeout_signoff", agent="post-layout-signoff-orchestrator"):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    (tmp_path / "design_state.json").write_text(json.dumps({"format_version": "1.0", **state}))
+    args = ["--agent", agent, "--stage", stage, "--decision", "proceed"]
+    if stage == "tapeout_signoff":
+        args += ["--evidence", str(_evidence(tmp_path))]
+    return _stage_done(args, tmp_path, mem)
+
+
+def test_tapeout_default_list_applies_when_unset(tmp_path):
+    res, out = _tapeout(tmp_path, {})
+    assert res.returncode == 3, out
+    missing = {u.split()[2] for u in out["unmet_signoff"]}
+    assert missing == {"architecture_signoff", "design_review", "sim_signoff", "layout_check",
+                       "pv_signoff", "pex_signoff", "reliability_signoff"}, out
+
+
+def test_tapeout_passes_when_every_required_signoff_proceeded(tmp_path):
+    req = ["architecture_signoff", "sim_signoff", "pv_signoff", "tapeout_signoff"]
+    hist = [_h("architecture_signoff", evidence=False), _h("sim_signoff"), _h("pv_signoff")]
+    res, out = _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": req}, "history": hist})
+    assert res.returncode == 0, out
+
+
+@pytest.mark.parametrize("hist,why", [
+    ([_h("pv_signoff"), _h("pv_signoff", decision="escalate")], "latest entry is 'escalate'"),
+    ([_h("pv_signoff", evidence=False)], "no evidence recorded"),
+    ([], "not recorded"),
+])
+def test_tapeout_refuses_unmet_required_signoff(tmp_path, hist, why):
+    st = {"pipeline_config": {"required_signoffs": ["pv_signoff", "tapeout_signoff"]}, "history": hist}
+    res, out = _tapeout(tmp_path, st)
+    assert res.returncode == 3 and why in out["unmet_signoff"][0], out
+
+
+@pytest.mark.parametrize("req", [[], "pv_signoff", [""]])
+def test_tapeout_refuses_malformed_required_list(tmp_path, req):
+    res, out = _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": req}})
+    assert res.returncode == 3 and "non-empty list" in out["unmet_signoff"][0], out
+
+
+def test_pipeline_complete_checks_required_list_including_tapeout(tmp_path):
+    st = {"pipeline_config": {"required_signoffs": ["sim_signoff", "tapeout_signoff"]},
+          "history": [_h("sim_signoff")]}
+    res, out = _tapeout(tmp_path, st, stage="pipeline_complete", agent="analog-pipeline-orchestrator")
+    assert res.returncode == 3 and "tapeout_signoff not recorded" in out["unmet_signoff"][0], out
+    st["history"].append(_h("tapeout_signoff"))
+    res, out = _tapeout(tmp_path, st, stage="pipeline_complete", agent="analog-pipeline-orchestrator")
+    assert res.returncode == 0, out
+
+
+def test_pipeline_complete_without_list_is_not_tapeout_gated(tmp_path):
+    """A front-end-only run (no required_signoffs set) can still complete."""
+    res, out = _tapeout(tmp_path, {}, stage="pipeline_complete", agent="analog-pipeline-orchestrator")
+    assert res.returncode == 0, out

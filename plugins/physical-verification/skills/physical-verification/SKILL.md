@@ -194,6 +194,60 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 
 ---
 
+## Chip scope (full-chip DRC/ERC)
+
+The stages above sign off one block. A block-clean layout is not a chip-clean layout: abutment
+and top-level routing between blocks, the IO/ESD ring, the seal ring, chip fill and every
+supply-domain crossing exist only in the assembled top. ams-integration runs these rules at its
+`chip_drc_erc` stage on the assembled top GDS, with the same wrappers, `wrap-tool` profiles and
+deck-setup rules as above (switches set, executed-rulecheck counts read, 0 executed = `tool_error`).
+
+### Domain Rules
+1. Use the PDK's full-chip deck with the chip top cell, not a block or macro deck. Turn on the
+   switches the deck documents for chip-only checks (seal ring, pad/bond, die corner, chip density).
+2. **Full-chip DRC.** Run the whole deck on the chip: inter-block spacing and abutment,
+   top-level routing over and between blocks, IO ring and pad rules, seal ring, and density after
+   chip fill. Run it flat, or hierarchically with context, so block boundaries are checked.
+   Never carry a block's clean DRC across its boundary.
+3. **Close the block density waivers.** Every block whose `physical_verification.density_disposition`
+   is `waived_to_chip_fill` must be in window on the filled chip, with its fill-exclude markers
+   still covering its matched / high-Z nets. A density waiver never reaches tape-out.
+4. **Full-chip ERC.** Declare every supply and ground net of every power domain (from the power
+   intent and `constraints.ground_domains`), then check:
+   - floating wells, substrate regions and gates; every well and substrate tie on the net its
+     domain intends;
+   - gates driven from another power domain without the level shifter or isolation the power
+     intent requires;
+   - overvoltage: a device whose terminals can see more than its rating (a thin-oxide device on an
+     I/O or high-voltage net);
+   - ESD paths: every pad has a discharge path to every supply and ground through its clamp, with
+     the deck's path-resistance limits where it has them;
+   - supply-to-supply shorts, unintended merged domains, and floating top-level pins;
+   - antenna on top-level routing.
+5. Waivers: only ones the PDK or the SPEC allows, each listed with its rule, location and reason.
+   An undocumented waiver is a violation.
+
+### QoR Metrics to Evaluate
+- `chip_drc_violations` = 0 (unwaived), with executed-rulecheck counts recorded per group
+- `chip_erc_violations` = 0 (unwaived); `chip_antenna_violations` = 0
+- `chip_density_pass`: every layer in window after fill, including blocks waived to chip fill
+
+### Common Issues & Fixes
+| Issue | Fix |
+|-------|-----|
+| Spacing / short at a block boundary or in top routing | fix_request (`drc_lvs`, `fix_class: hygiene`) → custom-layout |
+| Block waived to chip fill is out of window after fill | fix_request (`drc_lvs`, `hygiene`) → custom-layout (fill / exclude markers) |
+| Cross-domain gate without level shifter / isolation | Loop back → `top_assembly` (power-intent rework) |
+| Pad with no ESD path to a supply | Loop back → `top_assembly` (IO/ESD ring) |
+| Thin-oxide device on an over-rated net | fix_request (`spec_violation`) → circuit-design (device choice) |
+| Well / substrate tied to the wrong domain | fix_request (`connectivity`) → custom-layout |
+
+### Output Required
+- Full-chip DRC and ERC reports (deck, switches, executed-rulecheck counts, violations, waivers)
+- Chip density report, with every `waived_to_chip_fill` block closed
+
+---
+
 ## Constraint Validation
 
 See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) §Constraints Schema for the authoritative schema and stage-entry validation rule.

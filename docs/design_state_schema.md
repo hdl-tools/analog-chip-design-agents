@@ -27,7 +27,7 @@ the role of the reference repo's `design_state.json`, re-targeted to analog/RF.
 | `design_name` | architecture / first orchestrator | design identifier used in memory records |
 | `created_at`, `updated_at` | `stage-done` | ISO-8601 timestamps; `updated_at` changes on every recorded stage |
 | `pipeline_session_id` | analog-pipeline-orchestrator | one id per pipeline run; `stage-done` starts a new memory run per agent when it changes |
-| `pipeline_config` | infrastructure / user | `compute`, `max_cross_domain_iterations` (default 3), `max_hygiene_iterations` (default 3), `checkpoints[]` (stage names that stop for approval), `track_infrastructure` |
+| `pipeline_config` | infrastructure / user | `compute`, `max_cross_domain_iterations` (default 3), `max_hygiene_iterations` (default 3), `checkpoints[]` (stage names that stop for approval), `required_signoffs[]` (tape-out gate: stages that must have a current `proceed` before `tapeout_signoff` / `pipeline_complete`; absent means the full analog flow at tape-out), `track_infrastructure` |
 | `cross_domain_iteration_count`, `hygiene_iteration_count` | pipeline | per-class fix_request counters (see below) |
 | `constraints` | architecture | the spec; see [Constraints](#constraints) |
 | `sim`, `post_layout`, `physical_verification` (alias `pv`), … | domain orchestrators | per-domain merged results; see [Per-domain merged fields](#per-domain-merged-fields) |

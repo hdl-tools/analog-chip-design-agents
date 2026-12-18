@@ -102,6 +102,9 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
   has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
 - Power-up (when `sim.power_up` has rows): start-up, POR / brown-out and sequencing re-run on the
   extracted netlist from 0 V; every `post_layout.power_up` row has `pass: true`
+- Tape-out gate: every stage in `pipeline_config.required_signoffs` (default: the full analog flow,
+  see the pipeline-orchestration skill) has a current `proceed` with evidence; `stage-done` refuses
+  `tapeout_signoff` otherwise. Escalate a missing one; never record it yourself
 - `tapeout_signoff` checkpoint approved (human gate)
 
 ## Opening a fix_request

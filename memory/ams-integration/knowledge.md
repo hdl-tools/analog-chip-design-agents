@@ -15,6 +15,9 @@ Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
 | Top-LVS net mismatch | Reconcile net/instance names; re-extract preserving top net names; fix_request → custom-layout if structural |
 | Analog/digital time drift in chip-level AMS sim | Align analog max-timestep to the digital tick; enable rollback/lockstep sync |
 | UPF isolation/level-shifter inconsistency | Loop back → `top_assembly` (×2); never relax the power intent to pass |
+| Block-clean DRC, chip fails at a block boundary or in top routing | Run the chip deck flat or with context at `chip_drc_erc`; fix_request → custom-layout (`drc_lvs`, hygiene) |
+| Macro waived to chip fill never re-checked | Close every `waived_to_chip_fill` at `chip_drc_erc` on the filled chip |
+| Full-chip ERC "passes" with domain nets undeclared | Declare every domain's supply/ground nets first; read executed-rulecheck counts (0 = `tool_error`) |
 
 ## Integration Recipes
 
@@ -26,6 +29,9 @@ Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
   a domain (layout/circuit/model) and open the fix_request with the matching `route_to`.
 - Run top-level LVS on the assembled netlist before the chip-level AMS sim — a connectivity fault
   invalidates the sim. Read the LVS/`.measure` summary, not raw logs (top-level logs are very large).
+- Run full-chip DRC/ERC (`chip_drc_erc`) with the PDK's chip deck after the power intent is
+  consistent: cross-domain gate and ESD-path ERC findings depend on the final IO ring and
+  isolation cells.
 - `integration_signoff` is the chip tape-out gate: hold for the configured checkpoint approval
   before setting `signoff=true`.
 
