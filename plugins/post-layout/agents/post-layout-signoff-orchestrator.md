@@ -101,7 +101,8 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
   `post_layout.closed_loop` — every corner × every N in `n_values`, on the extracted netlist —
   has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
 - Power-up (when `sim.power_up` has rows): start-up, POR / brown-out and sequencing re-run on the
-  extracted netlist from 0 V; every `post_layout.power_up` row has `pass: true`
+  extracted netlist from 0 V; every `post_layout.power_up` row has `pass: true`; `stage-done`
+  refuses `tapeout_signoff` while `sim.power_up` has rows and these are missing or failing
 - Converter (when `constraints.converter` is set): INL/DNL and SNR/SNDR/ENOB/SFDR/THD re-measured on
   the extracted netlist, in `post_layout.converter`, within `constraints.converter`; `stage-done`
   refuses `tapeout_signoff` otherwise

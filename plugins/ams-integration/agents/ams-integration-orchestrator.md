@@ -105,6 +105,9 @@ existing entry.
 - Full-chip DRC clean (`chip_drc_violations` = 0) and ERC clean (`chip_erc_violations` = 0,
   `chip_antenna_violations` = 0), unwaived, from the PDK's chip deck with executed-rulecheck counts
 - Chip density in window after fill (`chip_density_pass`), every block `waived_to_chip_fill` closed
+- `stage-done` refuses `integration_signoff` unless `ams_integration.chip_pv` reports
+  `chip_drc_violations`, `chip_erc_violations` and `chip_antenna_violations` = 0 and
+  `chip_density_pass: true`, and, when `constraints.power_up` is set, `power_up_pass: true`
 - Connect modules 100% explicit (`connect_rule_errors` = 0); power intent consistent (`power_intent_pass`)
 - IO/ESD ring complete (`esd_ring_complete`); analog islands isolated (`island_isolation_pass`)
 - `integration_signoff` checkpoint approved (human gate)
