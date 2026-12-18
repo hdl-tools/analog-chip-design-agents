@@ -201,6 +201,27 @@
         },
         "area_um2": { "type": "number" },
         "pdk": { "type": "string" },
+        "converter": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "ADC/DAC spec. When set, stage-done gates sim_signoff / tapeout_signoff on sim.converter / post_layout.converter.",
+          "properties": {
+            "type": { "enum": ["adc", "dac", null] },
+            "resolution_bits": { "type": ["integer", "null"], "minimum": 1 },
+            "fs_hz": { "$ref": "#/$defs/numOrNull" },
+            "inl_lsb_max": { "$ref": "#/$defs/numOrNull" },
+            "dnl_lsb_max": { "$ref": "#/$defs/numOrNull" },
+            "inl_definition": { "enum": ["endpoint", "best_fit", null] },
+            "no_missing_codes": { "type": ["boolean", "null"] },
+            "monotonic": { "type": ["boolean", "null"] },
+            "enob_min": { "$ref": "#/$defs/numOrNull" },
+            "enob_reference": { "enum": ["full_scale", "input_level", null] },
+            "snr_db_min": { "$ref": "#/$defs/numOrNull" },
+            "sndr_db_min": { "$ref": "#/$defs/numOrNull" },
+            "sfdr_dbc_min": { "$ref": "#/$defs/numOrNull" },
+            "thd_db_max": { "$ref": "#/$defs/numOrNull" }
+          }
+        },
         "power_up": {
           "type": "object",
           "additionalProperties": true,

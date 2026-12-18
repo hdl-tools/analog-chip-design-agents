@@ -260,6 +260,14 @@ skill as `design_state.schema.json` (validate state with it). See also
     "inrush_max_a": null,
     "por": { "vth_rise_v": null, "vth_fall_v": null, "hyst_min_v": null, "delay_s": [null, null] },
     "brownout": { "vth_v": null, "filter_s": null }
+  },
+  "converter": {
+    "type": null, "architecture": null, "resolution_bits": null, "fs_hz": null,
+    "full_scale_vpp": null, "bw_hz": null, "osr": null,
+    "inl_lsb_max": null, "dnl_lsb_max": null, "inl_definition": null,
+    "no_missing_codes": null, "monotonic": null,
+    "enob_min": null, "enob_reference": null, "snr_db_min": null, "sndr_db_min": null,
+    "sfdr_dbc_min": null, "thd_db_max": null, "amp_dbfs": -1, "fin_hz": [], "calibration": null
   }
 }
 ```
@@ -285,6 +293,12 @@ Writers and readers of the newer keys:
   limits, POR thresholds / hysteresis / delay and brown-out threshold / filter. Absent keys leave
   ramps at 1 µs and 10 ms and allow every order; absent POR or brown-out thresholds on a block
   that has one are a `spec_gap`. Every power-up run starts from 0 V, never a DC operating point.
+- `converter` (ADC or DAC blocks only; written by analog-architecture from the SPEC; read by
+  circuit-simulation `converter_characterization` and post-layout-signoff): resolution, sample
+  rate, full scale, and the INL/DNL, missing-code, monotonicity, ENOB/SNR/SNDR/SFDR/THD limits.
+  When it is set, `stage-done` refuses `sim_signoff` / `tapeout_signoff` unless `sim.converter` /
+  `post_layout.converter` hold measured static and dynamic results within these limits. Absent
+  for any other block.
 - `manufacturing_grid_um` (read by circuit-design): every W/L/R/C drawn dimension is snapped
   to this grid before netlisting.
 
