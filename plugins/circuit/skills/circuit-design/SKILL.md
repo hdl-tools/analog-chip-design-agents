@@ -96,7 +96,7 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 1. Size with the **gm/Id methodology**: pick gm/Id per device role (input pair high gm/Id ~15–20 for noise/offset; current sources low gm/Id ~5–8 for output swing).
 2. Derive W/L from gm/Id lookup tables for the target `pdk`; never guess W/L blindly.
 3. Keep all transistors in the intended region (saturation for amplifying devices) with ≥ 50–100 mV Vds margin over Vdsat.
-4. Match critical pairs (input differential pair, current mirrors) — equal L, integer-ratio W, same orientation; flag for common-centroid layout.
+4. Match critical pairs (input differential pair, current mirrors) — equal L, integer-ratio W, same orientation; flag for common-centroid layout. Size their area from the mismatch budget with Pelgrom's law, σ(ΔVth) = A_VT/√(W·L) and σ(Δβ/β) = A_β/√(W·L), using the PDK's matching coefficients: for an input pair with a mirror load, the input-referred offset σ_os ≈ √(σ(ΔVth,in)² + (gm_mirror/gm_in)²·σ(ΔVth,mirror)²) (independent terms add in quadrature; add the β terms the same way when the pair runs at low gm/Id) must fit `specs.offset_mv` (or the budgeted share) at the required yield sigma; confirm with Monte Carlo. Keep matched devices away from well edges and with equal STI/diffusion surroundings (dummies), because the well-proximity and STI-stress layout effects shift Vth and mobility systematically and Pelgrom's law does not cover them.
 5. Set channel length above PDK minimum for gain-critical devices (intrinsic gain, matching); minimum L only for speed-critical/switch devices.
 6. Iterate sizing against ngspice DC operating-point until the gm/Id and bias targets are met.
 7. Apply `design_state.constraints.parasitic_margin` before sign-off: add `node_cap_f` to
@@ -277,26 +277,14 @@ Skip constraint validation entirely when invoked in fix-request-servicing mode (
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/circuit/run_state.md` as the **first action** before launching any tool:
-```markdown
-run_id:      circuit_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/circuit/experiences.jsonl`
-keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
-`dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`. Set
-`signoff_achieved: false` until design_review passes; then `true`. Create the file and
-parent directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain circuit` call writes `<MEM>/circuit/run_state.md` and upserts this run's
+single line in `<MEM>/circuit/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each applied fix as an
-observation to entity `analog-design-circuit-fixes` after writing to `experiences.jsonl`.
+observation to entity `analog-design-circuit-fixes` after the `stage-done` call.
 Skip silently if absent — the JSONL file is the canonical record.

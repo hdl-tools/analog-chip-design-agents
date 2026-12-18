@@ -11,7 +11,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/ngspice-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/ngspice.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
@@ -29,7 +29,7 @@ nonconv  = bool(re.search(r'(no convergence|singular matrix|iteration limit)', t
 
 # Capture ngspice .measure results:  "<name> = <value>"
 measures = {}
-for m in re.finditer(r'^\s*([a-zA-Z_]\w*)\s*=\s*([-+]?[\d.eE]+)', text, re.M):
+for m in re.finditer(r'^\s*([a-zA-Z_]\w*)\s*=\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?=[\s,;]|$)', text, re.M):
     measures[m.group(1)] = float(m.group(2))
 
 summary = {"measures": measures, "convergence": (not nonconv),

@@ -50,6 +50,8 @@ SERVICER_BY_ROUTE = {
     "behavioral-modeling": "behavioral-modeling-orchestrator",
     "custom-layout": "custom-layout-orchestrator",
     "em-modeling": "em-modeling-orchestrator",
+    # re-budget; the pipeline then dispatches circuit-design to implement the new budget
+    "analog-architecture": "analog-architecture-orchestrator",
 }
 
 # created_by producer -> re-validation orchestrator.
@@ -61,6 +63,8 @@ REVALIDATOR_BY_CREATOR = {
     "physical-verification-orchestrator": "physical-verification-orchestrator",
     "ams-integration-orchestrator": "ams-integration-orchestrator",
     "rf-design-orchestrator": "rf-design-orchestrator",
+    "reliability-orchestrator": "reliability-orchestrator",
+    "circuit-design-orchestrator": "circuit-design-orchestrator",
 }
 
 
@@ -192,6 +196,13 @@ def run(state: dict, scenario: dict, validate: bool = True) -> dict:
                 fr.setdefault("history", []).append({
                     "timestamp": clock.now(), "agent": servicer,
                     "from_status": "claimed", "to_status": "fixed",
+                    "note": f"{servicer} applied the change",
+                })
+                # Only the pipeline moves fixed -> verified, after the producer re-validates.
+                fr["status"] = "verified"
+                fr["history"].append({
+                    "timestamp": clock.now(), "agent": "analog-pipeline-orchestrator",
+                    "from_status": "fixed", "to_status": "verified",
                     "note": f"Re-validated by {revalidator}; spec met",
                 })
                 _append_history(state, clock, "dispatch_revalidation", "proceed",
@@ -232,17 +243,20 @@ def run(state: dict, scenario: dict, validate: bool = True) -> dict:
             return _result("await_checkpoint", state, trace)
 
     # --- sign-off ------------------------------------------------------------
+    # Same rule stage-done enforces on pipeline_complete: open, claimed AND fixed block exit.
     still_open = [f for f in state.get("fix_requests", [])
-                  if f.get("status") in ("open", "claimed")]
+                  if f.get("status") in ("open", "claimed", "fixed")]
     if still_open:
-        raise PipelineError(f"sign-off reached with open fix_requests: {still_open}")
+        raise PipelineError(f"sign-off reached with unverified fix_requests: {still_open}")
 
-    resolved = [f for f in state.get("fix_requests", []) if f.get("status") == "fixed"]
+    # Only verified/abandoned entries may be archived.
+    resolved = [f for f in state.get("fix_requests", [])
+                if f.get("status") in ("verified", "abandoned")]
     state.setdefault("archive_fix_requests", []).extend(resolved)
     state["fix_requests"] = [f for f in state.get("fix_requests", [])
-                             if f.get("status") not in ("fixed",)]
+                             if f.get("status") not in ("verified", "abandoned")]
     state["pipeline_session_id"] = None
-    _append_history(state, clock, "pipeline_signoff", "proceed", "none", "proceed",
+    _append_history(state, clock, "pipeline_complete", "proceed", "none", "proceed",
                     "all fix_requests resolved and checkpoints approved", None)
     trace.append("signoff: pipeline complete")
     checkpoint("signoff")

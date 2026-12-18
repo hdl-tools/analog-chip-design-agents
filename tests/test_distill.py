@@ -106,3 +106,17 @@ def test_main_rejects_unknown_domain(tmp_path):
     res = _run("not-a-domain", tmp_path / "memory")
     assert res.returncode == 2          # argparse choices error
     assert "invalid choice" in res.stderr
+
+
+def test_wrong_typed_fields_do_not_abort_distillation(distill, tmp_path):
+    p = tmp_path / "experiences.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in [
+        {"key_metrics": [1, 2], "issues_encountered": [3, "real issue"], "notes": 7},
+        {"key_metrics": {"phase_margin_deg": 60}, "fixes_applied": "not a list"},
+    ]) + "\n")
+    records = distill.load_records(p)
+    assert records[0]["key_metrics"] == {} and records[0]["issues_encountered"] == ["real issue"]
+    assert records[1]["fixes_applied"] == []
+    distill.compute_metric_ranges(records, "circuit")
+    distill.extract_issue_fix_pairs(records)
+    distill.extract_tool_flag_candidates(records)

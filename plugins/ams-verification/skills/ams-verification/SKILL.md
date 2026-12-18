@@ -190,7 +190,7 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 ### Domain Rules
 1. Confirm coverage, RNM agreement, and regression all pass with no open mismatch.
 2. Confirm connect-module coverage is complete and the co-sim is time-synchronised.
-3. Record results in `design_state.ams`; close any serviced `fix_request` re-validations as PASS.
+3. Record results in `design_state.ams`; report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Cosim/RNM functional mismatch → open `fix_request` (`failure_class: functional`) → behavioral-modeling or circuit-design
@@ -225,24 +225,12 @@ mode (a `fix_request.id` was passed in the prompt).
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/ams-verification/run_state.md` as the **first action** before launching any tool:
-```markdown
-run_id:      ams-verification_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/ams-verification/experiences.jsonl`
-keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
-`functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`. Set
-`signoff_achieved: false` until ams_signoff passes; then `true`. Create the file and parent
-directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain ams-verification` call writes `<MEM>/ams-verification/run_state.md` and upserts this run's
+single line in `<MEM>/ams-verification/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each mismatch fix as an

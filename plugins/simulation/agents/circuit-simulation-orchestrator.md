@@ -49,20 +49,25 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   in a parent directory, or set `DESIGN_STATE`):
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+  Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - Record each stage as it completes with `stage-done --agent circuit-simulation-orchestrator --domain sim --stage <stage>
-  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+  A `*_signoff` proceed (all but architecture_signoff) must pass `--evidence` with the wrap-tool
+  `summary_json` of every run it rests on; stage-done re-parses each log and refuses a FAIL, a
+  missing log, or a `--metrics` value that disagrees with what the run measured. Never sign off
+  on a figure no recorded run produced; `failure_class` sets `retry_strategy` (do not pass `--retry`).
 - Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
   from outside the run directory unless SPEC.md or the user names it; then record it in
   `provenance.external_sources` as `{path, reason}`.
 - Keep trial variants under `candidates/` next to the active file; only active files live in the
   main directories, and an applied change is re-recorded with `--produced`.
-  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
-  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
-  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
-  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
   file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
 - Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
@@ -87,13 +92,16 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 
 ## Sign-off Criteria (all required)
 - All AC/transient/noise specs pass at every corner in design_state.constraints.corners
-  (every non-null spec in the block's spec table; op-amp metrics only when specified)
+  (every non-null spec in the block's spec table; op-amp metrics only when specified); a min/max
+  limit is checked at every corner, a typ value only at nominal
+- Loops: PM (and GM when `specs.gain_margin_db` is set) met at the worst load / output-cap / ESR
+  combination the SPEC allows (regulators: down to minimum load)
 - Closed loop (when `constraints.closed_loop` is set): transistor-level lock time, ripple,
   f error, PM and power pass for **every** N in `closed_loop.n_values` × every corner;
   one `sim.closed_loop[]` row per (corner, N)
 - PM and every figure in `architecture.loop_budget.requires_simulation` come from simulation (loop-gain AC
   of the transistor-level loop, or a fit to the closed-loop step response) for each (corner, N); a value
-  copied from an analytic budget or from circuit-design is not accepted; write `pm_deg_source` (`loop_gain_ac` | `step_fit`, see the skill). `stage-done` refuses `sim_signoff` on a null or `analytic` figure
+  copied from an analytic budget or from circuit-design is not accepted; write `pm_deg_source` (`loop_gain_ac` | `pss_pac` | `step_fit`, see the skill). `stage-done` refuses `sim_signoff` on a null or `analytic` figure
 - When the measured Kvco/Icp leave `architecture.loop_budget.contract`, open the fix_request with
   `route_to: analog-architecture` instead of circuit-design
 - All specs pass with `constraints.parasitic_margin` applied in the testbench
@@ -126,9 +134,9 @@ dispatches circuit-design.
 ## Behaviour Rules
 1. Read the `circuit-simulation` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every `.measure`-driven spec must be read from the measurement output — never by eye.
-5. Per-stage trace: as soon as each stage completes, append its `history[]` entry to `design_state.json` (atomic write, timestamp = that stage's completion time; never batch at session end) (10-field schema); derive `retry_strategy` from `failure_class` (`none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, `"yield.target_sigma"`).
+5. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, `"yield.target_sigma"`).
 6. Output: sign-off report, spec-compliance table, and any fix_request entries.
 
 ## Memory
@@ -148,37 +156,14 @@ Root Resolution" section.
 Read `<MEM>/sim/knowledge.md` (convergence fixes, solver options, corner pitfalls) and
 `<MEM>/sim/run_state.md` (resume) before `testbench_setup`.
 
-### Write: run state (first action)
-Write `<MEM>/sim/run_state.md` with `run_id` (`sim_<YYYYMMDD>_<HHMMSS>`), `design_name`,
-`pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/sim/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "sim",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "worst_pm_deg": null,
-    "worst_gain_db": null,
-    "mc_yield_sigma": null,
-    "failing_corners": 0,
-    "convergence_failures": 0
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when sim_signoff passes. Overwrite the line for the same
-`run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain sim` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -190,7 +175,7 @@ After `<MEM>/sim/knowledge.md`, read `design_state.json`. Extract `constraints`,
 ### Write (after each stage and at session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -210,7 +195,7 @@ Domain fields to merge:
 lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`. Op-amp fields stay null for
 blocks that have no such spec.
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

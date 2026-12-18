@@ -11,7 +11,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/xyce-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/xyce.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
@@ -26,7 +26,7 @@ errors   = [l.strip() for l in text.splitlines() if re.search(r'\berror\b', l, r
 warnings = [l.strip() for l in text.splitlines() if re.search(r'\bwarning\b', l, re.I)]
 nonconv  = bool(re.search(r'(time step too small|failed to converge|solver failure)', text, re.I))
 measures = {}
-for m in re.finditer(r'^\s*([A-Za-z_]\w*)\s*=\s*([-+]?[\d.eE]+)', text, re.M):
+for m in re.finditer(r'^\s*([A-Za-z_]\w*)\s*=\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?=[\s,;]|$)', text, re.M):
     measures[m.group(1)] = float(m.group(2))
 summary = {"measures": measures, "convergence": (not nonconv),
            "error_count": len(errors), "warning_count": len(warnings)}

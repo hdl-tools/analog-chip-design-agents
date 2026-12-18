@@ -52,7 +52,7 @@ PDK/device quirks. Seeded here and periodically updated by the `analog-memory-ke
 
 ```json
 {
-  "run_id": "<domain>_<YYYYMMDD>_<HHMMSS>",
+  "run_id": "<domain>_<YYYYMMDD>_<HHMMSS>_<6 hex>",
   "timestamp": "<ISO-8601>",
   "domain": "<domain>",
   "design_name": "<from state>",
@@ -68,31 +68,45 @@ PDK/device quirks. Seeded here and periodically updated by the `analog-memory-ke
 }
 ```
 
-## Domain key_metrics Fields (Phase 1 domains; full set in `distill.py`)
+## Domains and key_metrics Fields
 
-| Domain | key_metrics fields |
-|--------|--------------------|
-| circuit | `dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors` |
-| sim | `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures` |
-| infrastructure | `tools_detected`, `tools_missing`, `wrappers_deployed`, `mcp_servers_configured`, `module_system`, `tool_versions` |
-| meta | `cross_domain_iterations`, `fix_requests_processed`, `fix_requests_abandoned` |
+Each orchestrator passes its memory domain to `stage-done --domain`. Two seed folders here are
+stored under an `analog-` prefix in the central root (`memory_root.DOMAIN_DIRS`) so they never
+collide with the digital suite's domains of the same name; `memory_root.py --init` renames any
+legacy unprefixed folder. The `key_metrics` fields are the ones `distill.py` (`METRIC_FIELDS`)
+summarises.
+
+| Domain (`<MEM>/<domain>/`) | Seed folder here | Orchestrator | key_metrics fields |
+|---|---|---|---|
+| `analog-architecture` | `architecture/` | analog-architecture-orchestrator | `noise_budget_nv`, `power_budget_mw`, `area_estimate_um2` |
+| `modeling` | `modeling/` | behavioral-modeling-orchestrator | `model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct` |
+| `circuit` | `circuit/` | circuit-design-orchestrator | `dc_gain_db`, `phase_margin_deg`, `gbw_hz`, `power_mw`, `erc_errors` |
+| `sim` | `sim/` | circuit-simulation-orchestrator | `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures` |
+| `ams-verification` | `ams-verification/` | ams-verification-orchestrator | `functional_coverage_pct`, `rnm_mismatch_count`, `regression_failures` |
+| `layout` | `layout/` | custom-layout-orchestrator | `matching_sigma_pct`, `density_pct`, `area_um2` |
+| `physical-verification` | `physical-verification/` | physical-verification-orchestrator | `drc_violations`, `lvs_errors`, `antenna_violations` |
+| `extraction` | `extraction/` | parasitic-extraction-orchestrator | `r_count`, `c_count`, `coupling_caps` |
+| `post-layout` | `post-layout/` | post-layout-signoff-orchestrator | `worst_pm_deg`, `spec_degradation_pct`, `failing_corners` |
+| `reliability` | `reliability/` | reliability-orchestrator | `em_margin_pct`, `ir_drop_pct`, `esd_violations` |
+| `characterization` | `characterization/` | characterization-orchestrator | `lib_arcs`, `char_error_pct`, `corners_covered` |
+| `rf` | `rf/` | rf-design-orchestrator | `nf_db`, `gain_db`, `iip3_dbm`, `phase_noise_dbc_hz` |
+| `em` | `em/` | em-modeling-orchestrator | `q_factor`, `srf_ghz`, `fit_error_pct` |
+| `ams-integration` | `ams-integration/` | ams-integration-orchestrator | `top_lvs_errors`, `ams_sim_pass`, `connect_rule_errors` |
+| `analog-infrastructure` | `infrastructure/` | analog-infrastructure-orchestrator (opt-in) | `tools_detected`, `tools_missing`, `wrappers_deployed`, `mcp_servers_configured` |
+| `meta` | `meta/` | analog-pipeline-orchestrator | `cross_domain_iterations`, `fix_requests_processed`, `fix_requests_abandoned` |
 
 ## Directory Layout
 
 ```
-memory/
+memory/                       ← seed only; never a live root
 ├── README.md                 ← this file
 ├── designs/                  ← per-design metric history (future use)
-├── circuit/                  ← knowledge.md seeded; experiences.jsonl on first run
-├── sim/
-├── infrastructure/           ← opt-in, environment-keyed (see note)
-└── meta/
+├── <domain>/knowledge.md     ← one seed per domain above (copied to <MEM> if absent)
+└── ...
 ```
 
-Domains implemented in later phases (`architecture`, `modeling`, `ams-verification`,
-`layout`, `physical-verification`, `extraction`, `post-layout`, `reliability`,
-`characterization`, `rf`, `em`, `ams-integration`) get their `knowledge.md` when their phase
-lands; the folder is created by the orchestrator on first run.
+Runtime files (`experiences.jsonl`, `run_state.md`) are written only under `<MEM>`, never here
+(`.gitignore` and the npm package exclude them).
 
 ### Infrastructure memory (opt-in, environment-keyed)
 
@@ -112,11 +126,15 @@ read-modify-write at session end. Its authoritative schema (constraints, `fix_re
 [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../plugins/meta/skills/analog-pipeline-orchestration/SKILL.md)
 and summarised in [`docs/design_state_schema.md`](../docs/design_state_schema.md).
 
-Atomic write protocol: read `design_state.json` (or `{}`) → modify → write a unique temp
-file → rename to `design_state.json`. Apply the same care to `experiences.jsonl` upserts.
+`stage-done` performs these writes for the agents: it takes a lock on `design_state.json`,
+writes a temp file and renames it over the original, and rewrites `experiences.jsonl` under its
+own lock, so parallel stages never lose an update.
 
 ## How Orchestrators Use This
 
 - **Session start**: read `<MEM>/<domain>/knowledge.md` and `run_state.md` before stage 1.
-- **Before stage 1**: write `<MEM>/<domain>/run_state.md` with `run_id`, `design_name`, `pdk`, `tool`, `start_time`, `last_stage`.
-- **Per stage**: upsert one JSON line in `experiences.jsonl` keyed by `run_id` (`signoff_achieved: false` until the final stage). Overwrite, do not append a second line for the same run.
+- **Per stage**: call `stage-done --domain <domain> ...`. It allocates the `run_id` on the first
+  stage of a pipeline session (kept in `design_state.memory_runs`), writes `run_state.md`, and
+  upserts this run's single line in `experiences.jsonl` (`signoff_achieved` becomes `true` only
+  when a sign-off or final stage proceeds).
+- **Periodically**: run the `analog-memory-keeper` skill to distil records into `knowledge.md`.

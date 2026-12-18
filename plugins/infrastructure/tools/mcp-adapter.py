@@ -23,6 +23,7 @@ import argparse
 import os
 import tempfile
 import atexit
+import signal
 
 _temp_files = []
 
@@ -55,7 +56,7 @@ def _err(req_id, code, message):
 _EXTRA_PROPERTIES = {
     "ngspice": {
         "netlist": {"type": "string", "description": "Path to the SPICE netlist/deck to run in batch (-b) mode"},
-        "control": {"type": "string", "description": "Inline ngspice control block, written to a temp .sp and run with -b"},
+        "control": {"type": "string", "description": "Inline ngspice deck (circuit and/or .control block), written to a temp .sp after a title line and run with -b"},
     },
     "xyce": {
         "netlist": {"type": "string", "description": "Path to the SPICE netlist for Xyce"},
@@ -76,7 +77,7 @@ _EXTRA_PROPERTIES = {
         "va_file": {"type": "string", "description": "Path to the Verilog-A source to compile to OSDI"},
     },
     "openems": {
-        "sim_script": {"type": "string", "description": "Path to the openEMS Octave/Python simulation script"},
+        "sim_script": {"type": "string", "description": "Path to the openEMS XML simulation file (the openEMS binary reads XML; run Octave/Python model scripts with octave/python3 to produce it)"},
     },
 }
 
@@ -104,12 +105,30 @@ def _write_temp(content, suffix):
     return tf.name
 
 
+class BadInput(ValueError):
+    """tools/call arguments that do not match the input schema."""
+
+
+def _validate(tool, inputs):
+    raw = inputs.get("args", [])
+    if raw is None:
+        raw = []
+    if not (isinstance(raw, list) and all(isinstance(a, str) for a in raw)):
+        raise BadInput("`args` must be an array of strings")
+    for k in _EXTRA_PROPERTIES.get(tool, {}):
+        if k in inputs and inputs[k] is not None and not isinstance(inputs[k], str):
+            raise BadInput(f"`{k}` must be a string")
+    return {k: v for k, v in inputs.items() if v is not None} | {"args": raw}
+
+
 def _build_cli_args(tool, inputs):
     raw = inputs.get("args", [])
 
     if tool == "ngspice":
         if "control" in inputs:
-            return ["-b", _write_temp(inputs["control"], ".sp")] + raw
+            # SPICE treats line 1 as the title: never let it swallow the first deck line.
+            deck = "* mcp-adapter inline deck\n" + inputs["control"]
+            return ["-b", _write_temp(deck, ".sp")] + raw
         if "netlist" in inputs:
             return ["-b", inputs["netlist"]] + raw
 
@@ -150,10 +169,20 @@ def _build_cli_args(tool, inputs):
 
 def _run_wrapper(wrapper_path, tool, inputs, timeout):
     cli_args = _build_cli_args(tool, inputs)
-    cmd = [wrapper_path] + cli_args
+    # Run through bash (wrappers are bash scripts; this also works on Windows/Git Bash and
+    # when the executable bit was lost). Own process group, so a timeout kills the tool too.
+    cmd = (["bash", wrapper_path] if wrapper_path.endswith(".sh") else [wrapper_path]) + cli_args
     print(f"[mcp-adapter] running: {' '.join(cmd)}", file=sys.stderr)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        kw = ({"start_new_session": True} if os.name != "nt"
+              else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP})
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            raise
+        proc = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
         stdout = proc.stdout.strip()
         if stdout:
             try:
@@ -175,6 +204,21 @@ def _run_wrapper(wrapper_path, tool, inputs, timeout):
     except FileNotFoundError:
         return {"tool": tool, "exit_code": 1, "status": "FAIL", "summary": {},
                 "errors": [f"wrapper script not found: {wrapper_path}"], "warnings": [], "raw_log": ""}
+    except OSError as e:
+        return {"tool": tool, "exit_code": 126, "status": "FAIL", "summary": {},
+                "errors": [f"cannot run wrapper {wrapper_path}: {e}"], "warnings": [], "raw_log": ""}
+
+
+def _kill_tree(proc):
+    """Kill the wrapper and every process it started (the simulator itself)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        proc.kill()
+    proc.communicate()
 
 
 def main():
@@ -231,7 +275,15 @@ def main():
             if call_name != tool_name:
                 _send(_err(req_id, -32602, f"Unknown tool '{call_name}'; this server exposes '{tool_name}'"))
                 continue
-            result = _run_wrapper(wrapper_path, tool_name, call_inputs, timeout)
+            try:
+                result = _run_wrapper(wrapper_path, tool_name, _validate(tool_name, call_inputs), timeout)
+            except BadInput as e:
+                _send(_err(req_id, -32602, f"Invalid arguments: {e}"))
+                continue
+            except Exception as e:  # one bad request must never kill the server
+                print(f"[mcp-adapter] internal error: {e!r}", file=sys.stderr)
+                _send(_err(req_id, -32603, f"Internal error: {type(e).__name__}: {e}"))
+                continue
             _send(_ok(req_id, {"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
                                "isError": result.get("status") == "FAIL"}))
         else:

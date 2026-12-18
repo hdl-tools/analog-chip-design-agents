@@ -9,6 +9,9 @@ corner sweeps, parameter alters, and ECO loops without per-query reload overhead
 Usage:
     python3 mcp-session-adapter.py --tool ngspice [--version 1.0.0]
 
+Environment:
+    TOOL_TIMEOUT_S   Per-command timeout in seconds (default: 120)
+
 Exposed tools:
     load_netlist   {"path": "<netlist>"}        — source a netlist into the live session
     run_analysis   {"command": "ac dec 10 1 1e9"} — run an analysis command
@@ -28,52 +31,86 @@ import os
 import subprocess
 import threading
 import queue
+import time
 
 _MARKER = "__MCP_DONE__"
 
 
+def _timeout():
+    try:
+        return float(os.environ.get("TOOL_TIMEOUT_S", "120"))
+    except ValueError:
+        return 120.0
+
+
 class NgspiceSession:
-    def __init__(self):
+    """One live ngspice process. Each command is followed by `echo <unique marker>`, and a
+    call returns only the lines up to its own marker: output a timed-out earlier command
+    prints late is discarded, never returned as the next call's result. Each process gets
+    its own queue and reader, and a dead process is restarted on the next call."""
+
+    def __init__(self, binary="ngspice"):
+        self.binary = binary
         self.proc = None
-        self.out_q = queue.Queue()
+        self.out_q = None
         self._reader = None
+        self._seq = 0
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
 
     def start(self):
-        if self.proc is not None:
+        if self.alive():
             return
+        if self.proc is not None:
+            print("[session] ngspice had exited; restarting (netlist must be re-loaded)", file=sys.stderr)
         self.proc = subprocess.Popen(
-            ["ngspice", "-p"],  # interactive pipe mode
+            [self.binary, "-p"],  # interactive pipe mode
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1,
         )
-        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self.out_q = queue.Queue()  # fresh per process: no stale EOF sentinel from the last one
+        self._reader = threading.Thread(target=self._read_loop, args=(self.proc, self.out_q), daemon=True)
         self._reader.start()
         print("[session] ngspice started", file=sys.stderr)
 
-    def _read_loop(self):
-        for line in self.proc.stdout:
-            self.out_q.put(line.rstrip("\n"))
-        self.out_q.put(None)  # EOF sentinel
+    @staticmethod
+    def _read_loop(proc, q):
+        for line in proc.stdout:
+            q.put(line.rstrip("\n"))
+        q.put(None)  # EOF sentinel for this process only
 
-    def send(self, command, timeout=120):
-        if self.proc is None:
-            self.start()
-        self.proc.stdin.write(command + "\n")
-        self.proc.stdin.write(f'echo {_MARKER}\n')
-        self.proc.stdin.flush()
+    def send(self, command, timeout=None):
+        timeout = _timeout() if timeout is None else timeout
+        self.start()
+        self._seq += 1
+        marker = f"{_MARKER}{os.getpid()}_{self._seq}"
+        try:
+            self.proc.stdin.write(command + "\n")
+            self.proc.stdin.write(f"echo {marker}\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError, ValueError):
+            return "[session] ngspice is not accepting input (it exited); call again to restart"
         lines = []
-        import time
         deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                line = self.out_q.get(timeout=max(0.1, deadline - time.time()))
-            except queue.Empty:
+        while True:
+            left = deadline - time.time()
+            if left <= 0:
+                lines.append(f"[session] timed out after {timeout:g}s (raise TOOL_TIMEOUT_S); "
+                             "late output from this command will be discarded")
                 break
+            try:
+                line = self.out_q.get(timeout=min(left, 1.0))
+            except queue.Empty:
+                continue
             if line is None:
                 lines.append("[session] ngspice exited")
                 break
-            if _MARKER in line:
+            if marker in line:
                 break
+            if _MARKER in line:
+                lines.clear()  # an earlier command's marker: everything so far was stale
+                continue
             lines.append(line)
         return "\n".join(lines)
 
@@ -83,7 +120,7 @@ class NgspiceSession:
         try:
             self.proc.stdin.write("quit\n")
             self.proc.stdin.flush()
-        except (BrokenPipeError, ValueError):
+        except (BrokenPipeError, OSError, ValueError):
             pass
         try:
             self.proc.wait(timeout=10)
@@ -93,7 +130,7 @@ class NgspiceSession:
         print("[session] ngspice closed", file=sys.stderr)
 
 
-SESSION = NgspiceSession()
+SESSION = NgspiceSession(os.environ.get("NGSPICE_BIN", "ngspice"))
 
 _TOOLS = {
     "load_netlist": {"path": {"type": "string"}},
@@ -118,9 +155,16 @@ def _err(rid, code, msg):
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
 
 
+def _quote(path):
+    return '"' + path.replace('"', '\\"') + '"'
+
+
 def _dispatch(name, a):
+    for k in _TOOLS[name]:
+        if not isinstance(a.get(k), str):
+            raise ValueError(f"`{k}` (string) is required")
     if name == "load_netlist":
-        return SESSION.send(f'source {a["path"]}')
+        return SESSION.send(f'source {_quote(a["path"])}')
     if name == "run_analysis":
         return SESSION.send(a["command"])
     if name == "measure":

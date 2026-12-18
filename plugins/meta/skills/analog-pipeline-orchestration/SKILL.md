@@ -49,11 +49,11 @@ All entries in `design_state.fix_requests[]` must conform to this schema:
   "id": "fr_<pipeline_session_id>_<YYYYMMDD>_<HHMMSS>_<seq>",
   "created_at": "<ISO-8601>",
   "updated_at": "<ISO-8601>",
-  "created_by": "circuit-simulation-orchestrator | post-layout-signoff-orchestrator | ams-verification-orchestrator | physical-verification-orchestrator | parasitic-extraction-orchestrator | ams-integration-orchestrator | rf-design-orchestrator",
+  "created_by": "circuit-simulation-orchestrator | post-layout-signoff-orchestrator | ams-verification-orchestrator | physical-verification-orchestrator | parasitic-extraction-orchestrator | ams-integration-orchestrator | rf-design-orchestrator | reliability-orchestrator | circuit-design-orchestrator",
   "failure_class": "spec_violation | convergence | functional | yield | drc_lvs | connectivity",
   "retry_strategy": "refine",
   "fix_class": "hygiene | performance   (optional; default performance)",
-  "route_to": "circuit-design | behavioral-modeling | custom-layout | em-modeling   (optional; omit for default circuit-design)",
+  "route_to": "circuit-design | behavioral-modeling | custom-layout | em-modeling | analog-architecture   (optional; omit for default circuit-design)",
   "analysis_name": "<analysis or testbench name, e.g. ac_stability, tran_settling>",
   "spec_or_metric": "<violated spec key, e.g. phase_margin_deg, nf_db, or null>",
   "corner": "<failing corner, e.g. ss_125C_vmin, or null>",
@@ -80,8 +80,9 @@ analog-pipeline-orchestrator dispatches: `behavioral-modeling` for a model fault
 indicting the model), `custom-layout` for a physical fault (DRC/LVS from physical-verification,
 or parasitic reduction from post-layout/extraction), `em-modeling` for a passive fault (an
 rf-design-detected passive shortfall — low Q / under-spec SRF — that needs an automated EM
-re-solve), or `circuit-design` for a circuit fault. Producers set it; the analog-pipeline-orchestrator
-reads it. Omitting it preserves the legacy circuit-design routing.
+re-solve), `analog-architecture` when a measured block parameter (e.g. Kvco, Icp) leaves the
+`architecture.loop_budget.contract` range and the budget itself must change, or `circuit-design`
+for a circuit fault. Producers set it; the analog-pipeline-orchestrator reads it. Omitting it preserves the legacy circuit-design routing.
 
 The RF emphasis tier is wired into this loop: `rf-design-orchestrator` is a producer. An RF spec
 miss that needs device-level rework opens a `fix_request` with `route_to: circuit-design`; an
@@ -136,7 +137,7 @@ republished Touchstone / fitted-model artifacts):
 
 ### Ownership rules
 
-- The chosen servicer (`circuit-design-orchestrator` by default, or `behavioral-modeling-orchestrator` when `route_to: behavioral-modeling`, or `custom-layout-orchestrator` when `route_to: custom-layout`, or `em-modeling-orchestrator` when `route_to: em-modeling`) owns the `open→claimed` and `claimed→fixed|abandoned` transitions.
+- The chosen servicer (`circuit-design-orchestrator` by default, or `behavioral-modeling-orchestrator` when `route_to: behavioral-modeling`, or `custom-layout-orchestrator` when `route_to: custom-layout`, or `em-modeling-orchestrator` when `route_to: em-modeling`, or `analog-architecture-orchestrator` when `route_to: analog-architecture`) owns the `open→claimed` and `claimed→fixed|abandoned` transitions.
 - Only the `analog-pipeline-orchestrator` sets `cross_domain_iteration_count`, `hygiene_iteration_count`, `pipeline_session_id`, `pipeline_config` (except `pipeline_config.compute`, written by analog-infrastructure), the `fixed→verified` transition, and moves resolved entries to `archive_fix_requests[]`. It writes the class counter **at dispatch time** (before spawning the servicer), so servicers never read a stale count.
 - The `analog-pipeline-orchestrator` never edits design files (netlists, schematics, layout, testbenches, models, decks), even for a one-line fix such as a grid snap. It routes the change to the owner via a fix_request (re-dispatching the producer to open one if none exists) or escalates.
 - Domain orchestrators **may** set `pending_approval` exclusively with `type: "checkpoint"` at their own sign-off stage; `type: "escalation"` remains the sole responsibility of the `analog-pipeline-orchestrator`.
@@ -394,8 +395,8 @@ failure-driven `pending_approval` (type `escalation`).
 1. **Skip the gate in fix-request-servicing mode** (a `fix_request.id` was passed).
 2. Read `pipeline_config.checkpoints`. If the orchestrator's sign-off stage name appears in
    the list **and** not in `approved_checkpoints[].stage`: atomic RMW — set `pending_approval`
-   with `type: "checkpoint"`, append a `history[]` entry with `decision: "await_approval"`,
-   `failure_class: "none"`, `retry_strategy: "none"`, `suggested_next_step: "escalate"`; do
+   with `type: "checkpoint"`, record the stage with `stage-done --decision await_approval`
+   (`failure_class` `none`, `--next escalate`; it appends the `history[]` entry); do
    **not** set `signoff=true`; print the gate message and halt.
 3. On re-invocation: if the stage now appears in `approved_checkpoints[]`, clear
    `pending_approval` (set null) and proceed to set `signoff=true`.
@@ -427,14 +428,19 @@ Sequential dispatch — never parallel:
 1. **Servicer** (fix the fault) — block until complete. Choose by the entry's `route_to` hint:
    `behavioral-modeling` → the modeling orchestrator; `custom-layout` → the custom-layout
    orchestrator; `em-modeling` → the em-modeling orchestrator (re-solves the passive in
-   fix-servicing mode); otherwise (default) circuit-design.
+   fix-servicing mode); `analog-architecture` → the architecture orchestrator (re-budgets with the
+   measured block parameters), then circuit-design to implement the new budget; otherwise
+   (default) circuit-design.
 2. **Re-validation** — the orchestrator that validates the fix — block until complete, chosen by
    the producer (`created_by`): a simulation fix re-validates via circuit-simulation, an
    ams-verification fix via ams-verification, a physical-verification fix via
    physical-verification, an extraction fix via parasitic-extraction (then post-layout-signoff
    when the run requires post-layout sign-off), a post-layout fix via post-layout-signoff, an
-   ams-integration fix via ams-integration, and an rf-design fix (RF spec miss → circuit-design,
-   or passive shortfall → em-modeling) re-validates via rf-design.
+   ams-integration fix via ams-integration, a reliability fix via reliability, a circuit-design
+   contract fix (`route_to: analog-architecture`) via circuit-design (its `design_review` must
+   proceed with every contract parameter in range) and then circuit-simulation, and an rf-design
+   fix (RF spec miss → circuit-design, or passive shortfall → em-modeling) re-validates via
+   rf-design.
 
 Spawn form — use the **bare agent name**; hosts register bare profile names. Only if the host
 rejects it, retry once with the plugin-prefixed form `<plugin>:<agent>` (plugin names are in
@@ -450,6 +456,8 @@ rejects it, retry once with the plugin-prefixed form `<plugin>:<agent>` (plugin 
 - Post-layout re-validation: `subagent_type: post-layout-signoff-orchestrator`
 - AMS-integration re-validation: `subagent_type: ams-integration-orchestrator`
 - RF re-validation: `subagent_type: rf-design-orchestrator`
+- Reliability re-validation: `subagent_type: reliability-orchestrator`
+- Architecture (servicer, re-budget): `subagent_type: analog-architecture-orchestrator`
 
 Always pass the `fix_request.id` in the subagent prompt. Before spawning the servicer,
 increment and persist the entry's class counter (see Iteration cap); after a passing

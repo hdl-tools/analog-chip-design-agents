@@ -111,11 +111,18 @@ analog-pipeline-orchestrator.
 2. Measure DC gain, GBW (unity-gain frequency), phase margin, and gain margin.
 3. For feedback blocks, break the loop correctly (e.g. Middlebrook / replica) to get true loop gain. For sampled / PLL loops use PSS+PAC (or the simulator's equivalent) when available; otherwise build L(s) from transistor-extracted Kvco, Icp and loop-filter Z(s) and include **every** pole (bias-mirror / V2I poles inside the VCO, loop-filter poles) — record which method was used.
 4. Check PSRR/CMRR with the appropriate small-signal injection.
+5. Sweep the loop over every operating condition the SPEC allows, not only the nominal one. For a
+   regulator (LDO) that means the full load-current range including minimum / zero load (the
+   output pole moves with load) and the output capacitor's full range of capacitance and ESR (the
+   ESR zero moves with it); report PM and GM at each combination and take the worst.
 
 ### QoR Metrics to Evaluate
 - DC gain ≥ `design_state.constraints.specs.dc_gain_db`
 - GBW ≥ `design_state.constraints.specs.gbw_hz`
 - Phase margin ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60)
+- Gain margin ≥ `specs.gain_margin_db` when specified; always report GM, and a loop with no
+  phase crossover (GM undefined) is reported as such, not as infinite margin
+- PM/GM met at the worst load / output-cap / ESR combination the SPEC allows
 - PSRR/CMRR ≥ `specs.psrr_db` / `specs.cmrr_db` (when specified)
 
 ### Output Required
@@ -168,8 +175,9 @@ analog-pipeline-orchestrator.
 4. A spec failing at any corner that the testbench cannot fix is a **`spec_violation`** → open a `fix_request`.
 5. Closed-loop blocks: run the closed-loop transient + PM check for every N in `constraints.closed_loop.n_values` × every corner at transistor level and write one `sim.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`.
    PM at transistor level, one of (set `pm_deg_source` to the method; `analytic` is refused by `stage-done sim_signoff`):
-   - `loop_gain_ac`: lock first (transient to steady state, save the op point / vtune), then break the loop at the VCO control node with a large L (1 kH) feed / large C (1 F) AC-inject pair, replace PFD+CP by its small-signal gain `Icp/2π` (a VCCS on the phase-error node, since the PFD is not linearisable by AC), keep the transistor-level VCO (Kvco from the op point), loop filter and divider-as-1/N; PM = 180° + ∠L at |L| = 1.
-   - `step_fit`: from the lock transient, apply a small reference phase or frequency step after lock, fit the vtune response to a 2nd-order step (overshoot Mp → ζ = −ln Mp/√(π²+ln²Mp)), PM ≈ atan(2ζ/√(√(1+4ζ⁴)−2ζ²)).
+   - `loop_gain_ac`: lock first (transient to steady state, save the op point / vtune), then break the loop at the VCO control node with a large L (1 kH) feed / large C (1 F) AC-inject pair, replace PFD+CP by its small-signal gain `Icp/2π` (a VCCS on the phase-error node, since the PFD is not linearisable by AC), keep the transistor-level VCO (Kvco from the op point), loop filter and divider-as-1/N; PM = 180° + ∠L at |L| = 1. This continuous-time view is valid only while the loop bandwidth is well below the reference (≲ f_ref/10); above that it overstates PM, so use `pss_pac`.
+   - `pss_pac`: with a periodic-steady-state simulator (e.g. Spectre/APS PSS + PAC or PXF, or the equivalent HB small-signal analysis), find the locked PSS and take the loop gain around it with the PFD, charge pump and divider at transistor level, so the sampling delay is included; PM = 180° + ∠L at |L| = 1. Preferred whenever the tool supports it.
+   - `step_fit`: from the lock transient, apply a small reference phase or frequency step after lock and fit the vtune (or output phase) response to the loop's own linear model: for a type-II charge-pump PLL, L(s) = Icp·Kvco·Z_LF(s)/(2π·N·s) (Kvco in rad/s/V; with Kvco in Hz/V drop the 2π) with the actual loop-filter zero and poles (including the ripple pole of a 3rd-order filter), fitting Icp·Kvco (and, if needed, one extra parasitic pole). Report PM from the fitted L(s). The plain 2nd-order formula (Mp → ζ = −ln Mp/√(π²+ln²Mp), PM ≈ atan(2ζ/√(√(1+4ζ⁴)−2ζ²))) ignores the loop-filter zero, which raises overshoot, and the ripple pole, so use it only as a cross-check, never as the reported PM.
    A loop-model PM fed with measured Kvco/Icp is `analytic`.
 6. Submit corners as batched jobs (see the orchestrator's §Compute), one job per corner group or a job array.
 
@@ -253,22 +261,12 @@ Skip constraint validation entirely when invoked in fix-request-servicing/re-val
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/sim/run_state.md` first:
-```markdown
-run_id:      sim_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-
-### Write on stage completion
-Upsert one JSON record in `<MEM>/sim/experiences.jsonl` keyed by `run_id`. `key_metrics`
-fields: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`,
-`convergence_failures`. Set `signoff_achieved: false` until sim_signoff passes. Create the
-file and parent directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain sim` call writes `<MEM>/sim/run_state.md` and upserts this run's
+single line in `<MEM>/sim/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each convergence/spec fix as

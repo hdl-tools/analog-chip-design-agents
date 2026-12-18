@@ -17,6 +17,42 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, npm version, or commit hash
+      placeholder: "v1.0.0 / 1.0.0 / 5e189e0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target
+    attributes:
+      label: Install target
+      options:
+        - Claude Code
+        - OpenAI Codex CLI
+        - OpenCode
+        - Gemini Code Assist
+        - GitHub Copilot
+        - ChipAgents
+        - Not install-related
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS / install method
+      placeholder: "Ubuntu 22.04, npx / install.sh / install.ps1 / marketplace"
+
+  - type: input
+    id: pdk_tools
+    attributes:
+      label: PDK and EDA tools (if relevant)
+      placeholder: "sky130, ngspice 42, magic 8.3, LSF"
+
   - type: textarea
     id: description
     attributes:

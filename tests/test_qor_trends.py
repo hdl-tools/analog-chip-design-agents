@@ -130,3 +130,22 @@ def test_committed_fixture_parses(qor_trends, fixtures_dir, tmp_path):
     rows, alerts = qor_trends.summarize(pts, "none", 5.0)
     # phase_margin_deg trends 65 -> 48 (higher-is-better): a regression.
     assert any(a for a in alerts if "phase_margin_deg" in a)
+
+
+def test_db_metrics_regress_on_absolute_change(qor_trends, tmp_path):
+    mem = tmp_path / "memory"
+    write_experiences(mem, "rf", [
+        {"timestamp": "2026-01-01T00:00:00Z", "design_name": "a",
+         "key_metrics": {"phase_noise_dbc_hz": -120, "nf_db": 0.0}},
+        [1, 2],  # valid JSON, not a record
+        {"timestamp": "2026-01-02T00:00:00Z", "design_name": "a",
+         "key_metrics": {"phase_noise_dbc_hz": -115, "nf_db": 0.3}},
+    ])
+    pts = qor_trends.collect_points(str(mem), "a", None, None)
+    rows, alerts = qor_trends.summarize(pts, "none", 5.0)
+    by = {r["metric"]: r for r in rows}
+    # 5 dB worse phase noise is only 4.2 %, but it is a regression
+    assert by["phase_noise_dbc_hz"]["regressed"]
+    # +0.3 dB NF from 0 dB is +inf %, but below the 0.5 dB threshold
+    assert not by["nf_db"]["regressed"] and by["nf_db"]["pct"] == float("inf")
+    assert all("none=" not in a for a in alerts)

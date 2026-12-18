@@ -11,7 +11,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/openvaf-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/openvaf.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?

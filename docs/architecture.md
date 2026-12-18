@@ -28,10 +28,12 @@ analog-chip-design-agents/
 │       ├── .claude-plugin/plugin.json
 │       ├── agents/<domain>-orchestrator.md
 │       └── skills/<skill>/SKILL.md
+│   (plugins/infrastructure/tools/ holds wrap-tool, stage-done, tool-profiles.json, wrap-*.sh and the MCP adapters)
 ├── bin/                                 ← npm installer (install.mjs) + agent detection (detect.mjs)
-├── ides/                                ← install-time templates (Copilot/Gemini/OpenCode/Codex)
-├── memory/                              ← per-domain knowledge.md + experiences.jsonl
+├── ides/                                ← install-time templates + install_targets.py (generators shared by install.sh / install.ps1)
+├── memory/                              ← seed knowledge.md per domain (live memory: central <MEM> root, see memory_system.md)
 ├── tools/                               ← qor_trends.py
+├── tests/                               ← pytest suite (gates, wrappers, adapters, installers, e2e pipeline)
 ├── docs/
 │   ├── installation.md                  ← install paths for every supported agent
 │   ├── architecture.md                  ← this file

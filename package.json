@@ -16,7 +16,11 @@
     "memory/",
     ".claude-plugin/",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "!memory/*/experiences.jsonl",
+    "!memory/*/run_state.md"
   ],
   "keywords": [
     "claude",

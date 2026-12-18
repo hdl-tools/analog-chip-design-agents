@@ -270,7 +270,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 ### Domain Rules
 1. Confirm completeness, accuracy, coverage, and monotonicity all pass.
 2. Mark the macro characterized and publish the `.lib` + behavioral models for integration.
-3. Close any serviced re-validation as PASS.
+3. Report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
 - Validation fail after the retry cap → escalate to the user with the failing
@@ -302,25 +302,14 @@ Skip constraint validation entirely when invoked in re-validation / fix-request-
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/characterization/run_state.md` as the **first action**:
-```markdown
-run_id:      characterization_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/characterization/experiences.jsonl`
-keyed by `run_id`. `key_metrics` fields: `lib_arcs`, `char_error_pct`, `corners_covered`. Set
-`signoff_achieved: false` until char_signoff passes; then `true`. Create the file and parent
-directories if they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain characterization` call writes `<MEM>/characterization/run_state.md` and upserts this run's
+single line in `<MEM>/characterization/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`lib_arcs`, `char_error_pct`, `corners_covered`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each validation fix as an
-observation to entity `analog-design-characterization-fixes` after writing to `experiences.jsonl`.
+observation to entity `analog-design-characterization-fixes` after the `stage-done` call.
 Skip silently if absent — the JSONL file is the canonical record.

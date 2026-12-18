@@ -48,20 +48,25 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   in a parent directory, or set `DESIGN_STATE`):
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+  Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - Record each stage as it completes with `stage-done --agent behavioral-modeling-orchestrator --domain modeling --stage <stage>
-  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+  A `*_signoff` proceed (all but architecture_signoff) must pass `--evidence` with the wrap-tool
+  `summary_json` of every run it rests on; stage-done re-parses each log and refuses a FAIL, a
+  missing log, or a `--metrics` value that disagrees with what the run measured. Never sign off
+  on a figure no recorded run produced; `failure_class` sets `retry_strategy` (do not pass `--retry`).
 - Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
   from outside the run directory unless SPEC.md or the user names it; then record it in
   `provenance.external_sources` as `{path, reason}`.
 - Keep trial variants under `candidates/` next to the active file; only active files live in the
   main directories, and an applied change is re-recorded with `--produced`.
-  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
-  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
-  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
-  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
   file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
 - Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
@@ -110,9 +115,9 @@ fault here via the analog-pipeline-orchestrator):
 ## Behaviour Rules
 1. Read the `behavioral-modeling` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule for that stage.
-3. Constraint validation (at `model_planning`, skip in fix-request-servicing mode): require at least one spec to model — a non-null `constraints.specs`/`rf_specs` entry or an explicit per-block spec passed in. At `connect_rule_setup`, require `constraints.supply.vdd_v` if the model has analog↔digital boundaries. On a missing required key, set `pending_approval.type="constraint_gap"`, append an escalate history entry (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt. `pdk` is optional.
-4. Checkpoint gate (at `model_signoff` only): a `model_signoff` checkpoint is not in the default suite, but if a user adds it to `pipeline_config.checkpoints` and it is not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, append an `await_approval` history entry, and halt without setting `modeling.signoff=true`.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json` (10-field schema below); derive `retry_strategy` from `failure_class` via the pipeline-orchestration mapping (`convergence|tool_error ⇒ regenerate`; `functional|spec_violation|connectivity ⇒ refine`; `none ⇒ none`). Tag `constraint_ref` when a stage gates on a spec (e.g. `"specs.input_noise_nv_rthz"`).
+3. Constraint validation (at `model_planning`, skip in fix-request-servicing mode): require at least one spec to model — a non-null `constraints.specs`/`rf_specs` entry or an explicit per-block spec passed in. At `connect_rule_setup`, require `constraints.supply.vdd_v` if the model has analog↔digital boundaries. On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt. `pdk` is optional.
+4. Checkpoint gate (at `model_signoff` only): a `model_signoff` checkpoint is not in the default suite, but if a user adds it to `pipeline_config.checkpoints` and it is not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, and halt without setting `modeling.signoff=true`.
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`convergence|tool_error ⇒ regenerate`; `functional|spec_violation|connectivity ⇒ refine`; `none ⇒ none`). Tag `constraint_ref` when a stage gates on a spec (e.g. `"specs.input_noise_nv_rthz"`).
 6. Output: model source, compiled OSDI / connect modules, and the model-vs-SPICE validation report.
 
 ## Memory
@@ -132,35 +137,14 @@ Root Resolution" section.
 Before `model_planning`, read `<MEM>/modeling/knowledge.md` (Verilog-A idioms, OpenVAF/ADMS
 quirks, convergence recipes, RNM pitfalls) and `<MEM>/modeling/run_state.md` (resume) if present.
 
-### Write: run state (first action)
-Write `<MEM>/modeling/run_state.md` with `run_id` (`modeling_<YYYYMMDD>_<HHMMSS>`),
-`design_name`, `pdk`, `tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/modeling/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "modeling",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "model_error_pct": null,
-    "sim_speedup_x": null,
-    "rnm_coverage_pct": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when model_signoff passes. Overwrite the existing line for
-the same `run_id`. Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain modeling` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `model_error_pct`, `sim_speedup_x`, `rnm_coverage_pct`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -175,7 +159,7 @@ After `<MEM>/modeling/knowledge.md`, read `design_state.json` if it exists. Extr
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -193,7 +177,7 @@ Domain fields to merge:
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

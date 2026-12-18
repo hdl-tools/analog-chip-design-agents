@@ -48,6 +48,18 @@ and `## Loop-Back Rules` sections. Template:
 Skill references in the `skills:` list use the **marketplace** name as prefix:
 `analog-chip-design-agents:<skill-folder>`.
 
+Every orchestrator also needs a `## Compute` section (run tools through `wrap-tool`, record
+stages with `stage-done`; see the template), and `tests/` checks that no agent calls a wrapper
+through a repo-relative path.
+
+### Naming rules (enforced by CI)
+
+- A skill's frontmatter `name:` must equal its directory name, and an agent's `name:` must
+  equal its file name (hosts such as ChipAgents link them by that name).
+- Names must not collide with the sibling `digital-chip-design-agents` suite (the
+  `SIBLING_NAMES` list in `.github/workflows/validate.yml`). Give a shared role an `analog-`
+  prefix, as `analog-infrastructure-orchestrator` and `analog-memory-keeper` do.
+
 ## Adding / Implementing a Plugin
 
 1. Create `plugins/<domain>/skills/<skill>/SKILL.md` and
@@ -90,7 +102,14 @@ for p in skills:
         assert s in c, f"{p}: missing {s}"
 print("OK")
 PY
+
+pip install pytest jsonschema
+python3 -m pytest tests -q     # sign-off gates, wrappers, adapters, installers, e2e pipeline
 ```
+
+CI (`.github/workflows/validate.yml`) runs the same checks plus the schema and naming
+validations; it also requires `docs/design_state.schema.json` to be a byte-identical copy of
+`plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json`.
 
 ## Pull Request Checklist
 
@@ -98,7 +117,10 @@ PY
 - [ ] Orchestrator has frontmatter (`model`/`effort`/`maxTurns`/`skills`) + `## Stage Sequence` + `## Loop-Back Rules`
 - [ ] `plugin.json` + `marketplace.json` updated together
 - [ ] Counts consistent (agents == marketplace == 16; skills ≥ 16)
-- [ ] Local validation passes
+- [ ] Local validation and `pytest` pass
+- [ ] Skill / agent names match their dir / file and do not collide with the digital suite
+- [ ] Orchestrator has a `## Compute` section and records stages with `stage-done`
+- [ ] Schema changed? Both `design_state.schema.json` copies updated together
 - [ ] Open-source **and** proprietary tools listed where applicable (proprietary = detect-only)
 
 ## Versioning

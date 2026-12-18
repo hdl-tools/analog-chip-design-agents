@@ -61,20 +61,25 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
   in a parent directory, or set `DESIGN_STATE`):
   `wrap-tool --farm --stage <stage> [--profile <p>] -- <cmd> [args...]`.
   Never write your own wrapper or submit script; if `wrap-tool` is missing, escalate.
+  Judge a run by its JSON `status`, not only the exit code: a FAIL with exit code 0 is a failure.
+  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
+  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
+  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
+  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - Record each stage as it completes with `stage-done --agent rf-design-orchestrator --domain rf --stage <stage>
-  --decision <d> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
+  --decision <d> --confidence <high|medium|low> --reason "..." [--produced <files this stage wrote>] [--used <files owned by other
   stages that this stage relied on>]` (installed next to `wrap-tool`). It appends the history entry,
   hashes the files and writes the memory record; one call per stage, never batched or combined.
   Exit 3 on `--used` means a file changed since its owner recorded it: reconcile first, never proceed.
+  A `*_signoff` proceed (all but architecture_signoff) must pass `--evidence` with the wrap-tool
+  `summary_json` of every run it rests on; stage-done re-parses each log and refuses a FAIL, a
+  missing log, or a `--metrics` value that disagrees with what the run measured. Never sign off
+  on a figure no recorded run produced; `failure_class` sets `retry_strategy` (do not pass `--retry`).
 - Work only from SPEC.md, `design_state.json` and the run directory. Do not copy or adapt a design
   from outside the run directory unless SPEC.md or the user names it; then record it in
   `provenance.external_sources` as `{path, reason}`.
 - Keep trial variants under `candidates/` next to the active file; only active files live in the
   main directories, and an applied change is re-recorded with `--produced`.
-  It submits one blocking job per `compute` (LSF/Slurm/SGE; queue from
-  `compute.queues[<class>]`, else `default`; `job_group`, `job_shell`), parses the log with
-  the tool's profile (`tool-profiles.json`) and prints JSON. Read the JSON, not the raw log, and
-  append its `job` object to `jobs`. Do not hand-write `bsub`/`sbatch`/`qsub` scripts.
 - JSON `profile: "generic"` means the tool has no parser profile: add one to a site profile
   file (`WRAP_TOOL_PROFILES`) instead of scraping logs ad hoc.
 - Sweeps: run the wrappers in the background, a bounded number (<= 20) at a time, then `wait`;
@@ -92,7 +97,7 @@ the analog-pipeline-orchestrator can advance; if it still fails, update the exis
 when the cap is hit).
 
 ## Loop-Back Rules
-- sparameter_analysis FAIL (`K < 1` / return-loss miss) → loop_back_to:topology_matching (stabilize / re-match) (max 2×)
+- sparameter_analysis FAIL (`μ < 1` / `K < 1` or `|Δ| ≥ 1` / return-loss miss) → loop_back_to:topology_matching (stabilize / re-match) (max 2×)
 - noise_linearity FAIL (nf/iip3/phase-noise miss, circuit-limited) → loop_back_to:topology_matching (re-bias / re-top) (max 2×)
 - loadpull_optimization FAIL (pae/evm miss, realizable load) → loop_back_to:topology_matching (re-size output) (max 2×)
 - harmonic_balance non-convergence → retry with more harmonics / source-stepping / continuation (max 2×)
@@ -102,7 +107,8 @@ when the cap is hit).
 
 ## Sign-off Criteria (all required)
 - every in-scope `rf_specs` meets target across the required corners
-- `k_factor` ≥ 1 in-band where unconditional stability is required
+- Unconditional stability where required: `K > 1` and `|Δ| < 1` (or `μ > 1`) at every frequency from
+  near DC to fmax and every corner, not only in-band
 - all S-param/HB/Pnoise analyses converged at every corner
 - on-chip passives used the EM-fitted model (no ideal substitute at sign-off)
 
@@ -121,7 +127,7 @@ orchestrator).
 ## Escalation
 Reserve user escalation for a genuine `spec_gap` (ambiguous/missing spec) or when the cross-domain
 iteration cap is hit: set `pending_approval.type="escalation"` (or `"constraint_gap"` for a missing
-constraint), append an escalate `history[]` entry, report the failing spec/corner, and halt so the
+constraint), record the escalation with `stage-done --decision escalate`, report the failing spec/corner, and halt so the
 user can decide (relax the spec, raise the cap, or accept current QoR).
 
 ## Stage Agent Output Format
@@ -145,12 +151,11 @@ user can decide (relax the spec, raise the cap, or accept current QoR).
 3. Constraint validation (at `rf_spec`, skip in re-run/fix-servicing mode): require
    `constraints.supply.vdd_v`, at least one non-null entry in `constraints.rf_specs` (or
    `constraints.specs`), and `constraints.pdk`. On a missing required key, set
-   `pending_approval.type="constraint_gap"`, append an escalate history entry
-   (`failure_class: spec_gap`, `retry_strategy: escalate`), and halt.
+   `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every spec/stability/convergence number must be read from the tool's summary output — never by
-   eye; `K < 1` in-band is a stability fail regardless of spec margin.
-5. Per-stage trace: after each stage, append one `history[]` entry to `design_state.json`
-   (10-field schema); derive `retry_strategy` from `failure_class` (`convergence|tool_error ⇒
+   eye; `K < 1`, `|Δ| ≥ 1` or `μ < 1` anywhere in the swept range is a stability fail regardless of
+   spec margin.
+5. Per-stage trace: after each stage, record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`convergence|tool_error ⇒
    regenerate`; `spec_violation ⇒ refine`; `spec_gap|resource_limit ⇒ escalate`; `none ⇒ none`).
    Tag `constraint_ref` (e.g. `"rf_specs.nf_db"`, `"rf_specs.s11_db_max"`, or null).
 6. Output: the RF sign-off report, the published S-parameter/HB/Pnoise artifacts, and the spec
@@ -173,36 +178,14 @@ Root Resolution" section.
 Read `<MEM>/rf/knowledge.md` (matching/stability fixes, HB convergence recipes, phase-noise and
 load-pull patterns, PDK/tool quirks) and `<MEM>/rf/run_state.md` (resume) before `rf_spec`.
 
-### Write: run state (first action)
-Write `<MEM>/rf/run_state.md` with `run_id` (`rf_<YYYYMMDD>_<HHMMSS>`), `design_name`, `pdk`,
-`tool`, `start_time`, `last_stage`. Update `last_stage` after each stage.
-
-### Write: per-stage
-Upsert one JSON line in `<MEM>/rf/experiences.jsonl` keyed by `run_id`:
-```json
-{
-  "run_id": "<from state>",
-  "timestamp": "<ISO-8601>",
-  "domain": "rf",
-  "design_name": "<from state>",
-  "pdk": "<from state if known, else null>",
-  "tool_used": "<primary tool>",
-  "stages_completed": ["<stage>", "..."],
-  "loop_backs": {"<stage>": "<count>"},
-  "key_metrics": {
-    "nf_db": null,
-    "gain_db": null,
-    "iip3_dbm": null,
-    "phase_noise_dbc_hz": null
-  },
-  "issues_encountered": [],
-  "fixes_applied": [],
-  "signoff_achieved": false,
-  "notes": ""
-}
-```
-Set `signoff_achieved: true` only when rf_signoff passes. Overwrite the line for the same `run_id`.
-Create the file and parent directories if they do not exist.
+### Write (per stage, via `stage-done`)
+Do not write `run_state.md` or `experiences.jsonl` yourself: `stage-done --domain rf` writes
+both on every call. It allocates this run's `run_id` on the first stage of the pipeline
+session, upserts the single experiences line (stages completed, `key_metrics`, issues from
+non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
+Pass each measured metric with `--metrics` on the stage that produced it, using these
+`key_metrics` names: `nf_db`, `gain_db`, `iip3_dbm`, `phase_noise_dbc_hz`. Describe a fix you applied in that
+stage's `--reason`.
 
 ## Design State
 
@@ -215,7 +198,7 @@ Treat missing keys as null.
 ### Write (session end)
 Atomic read-modify-write: read (or `{}`) → set `created_at` if absent, `updated_at` now → set
 `format_version` to `"1.0"` if absent (never downgrade) → merge the domain block + any
-`fix_requests[]` updates → confirm/append the terminal `history[]` entry → write
+`fix_requests[]` updates → leave `history[]` to `stage-done` → write
 `design_state.tmp` then rename.
 
 Domain fields to merge:
@@ -230,13 +213,14 @@ Domain fields to merge:
     "pae_pct": null,
     "evm_pct": null,
     "k_factor": null,
+    "mu_min": null,
     "s11_db": null,
     "signoff": false
   }
 }
 ```
 
-History entry to append (per stage):
+History entry that `stage-done` appends per stage (for reference; never write it yourself):
 ```json
 {
   "timestamp": "<ISO-8601>",

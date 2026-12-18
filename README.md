@@ -64,13 +64,16 @@ and QoR-trend tracking are all covered in **[docs/installation.md](docs/installa
 
 ## Memory System
 
-Each domain orchestrator reads from and writes to a two-tier persistent memory store under
-`memory/`:
+Each domain orchestrator reads from and writes to a two-tier persistent memory store in a
+central, machine-level root `<MEM>` (default
+`${XDG_DATA_HOME:-~/.local/share}/chip-design-agents/analog/memory`; override with
+`$CHIP_DESIGN_MEMORY_ROOT`), so every working directory shares the same knowledge. The repo's
+`memory/` folder is only the seed that the installers copy in.
 
-- **`memory/<domain>/knowledge.md`** — distilled summaries (failure patterns, tool flags,
+- **`<MEM>/<domain>/knowledge.md`** — distilled summaries (failure patterns, tool flags,
   PDK/device quirks) read by every orchestrator at session start.
-- **`memory/<domain>/experiences.jsonl`** — run records upserted per stage as each run
-  progresses to sign-off or escalation.
+- **`<MEM>/<domain>/experiences.jsonl`** — run records upserted per stage by `stage-done`
+  as each run progresses to sign-off or escalation.
 
 Distil accumulated records back into `knowledge.md` with the `analog-memory-keeper` skill, and track
 QoR metrics across runs with `tools/qor_trends.py`. See

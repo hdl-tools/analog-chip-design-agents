@@ -213,6 +213,7 @@
         "retry_strategy": { "$ref": "#/$defs/retryStrategy" },
         "status": { "enum": ["open", "claimed", "fixed", "verified", "abandoned"] },
         "fix_class": { "enum": ["hygiene", "performance"], "default": "performance" },
+        "route_to": { "enum": ["circuit-design", "behavioral-modeling", "custom-layout", "em-modeling", "analog-architecture", null] },
         "suspected_circuit": {
           "type": "object",
           "required": ["block", "device", "netlist", "schematic_ref"],

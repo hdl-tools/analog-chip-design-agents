@@ -11,7 +11,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/netgen-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/netgen.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
@@ -24,7 +24,8 @@ with open(log_path, encoding='utf-8', errors='replace') as f:
     text = f.read()
 errors   = [l.strip() for l in text.splitlines() if re.search(r'\berror\b', l, re.I)]
 warnings = [l.strip() for l in text.splitlines() if re.search(r'\bwarning\b', l, re.I)]
-uniclean = bool(re.search(r'Circuits match uniquely', text, re.I))
+# 'match with N symmetries' is a valid match too; any mismatch line still fails.
+uniclean = bool(re.search(r'Circuits match (uniquely|with \d+ symmetr)', text, re.I))
 mismatch = bool(re.search(r'(Netlists do not match|property errors|mismatch)', text, re.I))
 summary = {"lvs_match": uniclean and not mismatch, "error_count": len(errors), "warning_count": len(warnings)}
 status = "FAIL" if exit_code != 0 or errors or mismatch or not uniclean else ("WARN" if warnings else "PASS")

@@ -12,7 +12,7 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp /tmp/openems-XXXXXX.log)
+LOG=$(mktemp "${TMPDIR:-/tmp}/openems.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
@@ -25,7 +25,7 @@ with open(log_path, encoding='utf-8', errors='replace') as f:
     text = f.read()
 errors   = [l.strip() for l in text.splitlines() if re.search(r'\berror\b', l, re.I)]
 warnings = [l.strip() for l in text.splitlines() if re.search(r'\bwarning\b', l, re.I)]
-energy_m = re.search(r'energy.*?([-+]?[\d.eE]+)\s*%', text, re.I)
+energy_m = re.search(r'energy.*?([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*%', text, re.I)
 ts_m = re.search(r'(\d+)\s+timesteps?', text, re.I)
 summary = {"final_energy_pct": float(energy_m.group(1)) if energy_m else None,
            "timesteps": int(ts_m.group(1)) if ts_m else None,

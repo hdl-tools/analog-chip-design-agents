@@ -68,6 +68,7 @@ and does not require a `pdk`.
 3. Translate system requirements into budgetable quantities: input-referred noise (nV/√Hz or integrated µVrms over BW), IIP3/THD targets, and per-stage gain. For RF chains use `constraints.rf_specs` (`nf_db`, `iip3_dbm`, `gain_db`).
 4. Establish the reference impedance and signal convention (single-ended vs differential, 50 Ω vs high-Z) so noise and linearity math is consistent across blocks.
 5. Flag any spec that is null but required for budgeting as a `spec_gap` escalation candidate — do not invent a missing top-level target.
+5a. Record spec semantics with each target: whether it is a **min** or **max** limit (a guaranteed bound over the stated conditions and corners) or only **typ** (nominal corner, informative; never a sign-off gate), and the conditions it holds under (load, temperature range, supply range, source/load impedance, bandwidth). Downstream sign-off checks a min/max limit at every corner within those conditions; a typ-only number with no limit is a `spec_gap` if a block must be signed off against it.
 6. PLL / any feedback loop: capture `constraints.closed_loop` = `{f_ref_hz, n_values, lock_time_max_s, lock_window_ppm, ripple_max_v, pm_min_deg, power_max_w}` from the spec (`pm_min_deg` default 50 when the spec is silent, noted). `n_values` lists **every** divide ratio the block must support. Do not invent a different key.
 7. Ground / supply domains: from the pin list, record one `constraints.ground_domains` entry per ground domain `{name, pins, bulk_net, isolation}`. Separate grounds (e.g. an analog and a digital ground) on one common substrate need an isolation other than `shared` (`substrate_cut`, `deep_nwell` or `triple_well`, whichever the process offers) unless the spec says they are tied; otherwise LVS stamps the whole substrate with one ground and fails.
 
@@ -243,26 +244,14 @@ repair loop and neither opens nor services `fix_request`s in this phase.
 
 ## Memory
 
-### Run state (write before first stage, update after each stage)
-Write `<MEM>/analog-architecture/run_state.md` as the **first action** before launching any tool:
-```markdown
-run_id:      architecture_<YYYYMMDD>_<HHMMSS>
-design_name: <design>
-pdk:         <pdk or unknown>
-tool:        <primary tool>
-start_time:  <ISO-8601>
-last_stage:  null
-```
-Update `last_stage` to the completed stage name only after each stage finishes successfully.
-
-### Write on stage completion
-After each stage completes, upsert one JSON record in `<MEM>/analog-architecture/experiences.jsonl`
-keyed by `run_id` (do not append a second line for the same run). `key_metrics` fields:
-`noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`. Set `signoff_achieved: false`
-until architecture_signoff passes; then `true`. Create the file and parent directories if
-they do not exist.
+### Run state and experience record (written by `stage-done`)
+Every `stage-done --domain analog-architecture` call writes `<MEM>/analog-architecture/run_state.md` and upserts this run's
+single line in `<MEM>/analog-architecture/experiences.jsonl` (keyed by a `run_id` it allocates on the
+first stage of the pipeline session). Do not write either file by hand. Pass measured
+`key_metrics` with `--metrics` on the stage that produced them (`noise_budget_nv`, `power_budget_mw`, `area_estimate_um2`); `signoff_achieved`
+becomes `true` only when the sign-off stage is recorded with `--decision proceed`.
 
 ### Optional: claude-mem index
 If `mcp__plugin_ecc_memory__add_observations` is available, emit each budgeting decision as an
-observation to entity `analog-design-architecture-fixes` after writing to `experiences.jsonl`.
+observation to entity `analog-design-architecture-fixes` after the `stage-done` call.
 Skip silently if absent — the JSONL file is the canonical record.
