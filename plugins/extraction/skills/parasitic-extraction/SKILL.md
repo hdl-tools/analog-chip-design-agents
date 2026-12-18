@@ -62,7 +62,7 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 
 ### Domain Rules
 1. Configure the extraction deck for the target `constraints.pdk` and the required extraction type (R-only, RC, or RC+coupling) based on the block's sensitivity.
-2. Define the corner (best/worst-case parasitic) and the nets requiring coupling extraction (high-Z, matched, clock).
+2. Define the RC corners to extract and the nets requiring coupling extraction (high-Z, matched, clock). The RC corners are every one that `constraints.corners.rc` names; where the SPEC gave none, the default pairing in [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) needs `typical`, `cworst`, `rcworst`, `cbest` and `rcbest`. Map each to the PDK's own deck name; a corner the PDK has no deck for is listed in `pex.rc_corners_missing`, not silently dropped.
 3. Confirm the input GDS passed physical-verification (`design_state.physical_verification.signoff`) before extracting.
 4. Select the extractor from the decks the PDK actually ships (a PDK may ship a StarRC or Calibre xRC deck and no Quantus deck, or the reverse); record the choice and the deck path. Do not assume the tool named first in this skill.
 
@@ -77,7 +77,7 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 | Missing coupling nets | Add high-Z / matched / clock nets to the coupling list |
 
 ### Output Required
-- Extraction configuration (deck, corner, coupling-net list)
+- Extraction configuration (deck, RC corners, coupling-net list)
 
 ---
 
@@ -166,6 +166,7 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 | R/C accuracy | within tolerance vs golden (where available) |
 | Coupling | complete for every listed sensitive net |
 | Netlist | assembles, name-maps, simulatable within budget |
+| RC corners | one netlist per required RC corner in `pex.netlists_by_rc` (`typical` also in `pex.netlist`); any the PDK cannot extract listed in `pex.rc_corners_missing` |
 
 ### Domain Rules
 1. Confirm coverage, accuracy, coupling completeness, and a tractable PEX netlist.

@@ -61,11 +61,11 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 ### Domain Rules
 1. Assemble the post-layout testbench around the PEX netlist from `design_state.pex.netlist`, reusing the pre-layout `.measure` testbench so specs compare like-for-like.
 2. Confirm device/net names map between the PEX netlist and the testbench; resolve any unmapped probes.
-3. Include the PDK model corners and the sign-off corner set from `constraints.corners`.
+3. Include the PDK model corners and the sign-off corner set from `constraints.corners`; where the SPEC gave none, the default set in [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md). Pair each PVT point with its RC-corner netlist from `pex.netlists_by_rc` per `constraints.corners.rc` (default: SS-hot with `cworst` and `rcworst`, FF-cold with `cbest` and `rcbest`, every other point with `typical`). A pair whose RC corner is in `pex.rc_corners_missing` runs on `typical` and is named in the sign-off report.
 
 ### QoR Metrics to Evaluate
 - PEX netlist + testbench assemble and name-map
-- Sign-off corner set present
+- Sign-off corner set present, with every PVT point paired with its RC-corner netlist
 
 ### Common Issues & Fixes
 | Issue | Fix |
@@ -81,7 +81,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 ## Stage: post_layout_corner_sim
 
 ### Domain Rules
-1. Re-run AC/transient/noise `.measure` across every corner in `constraints.corners` (and Monte-Carlo where yield matters) on the extracted netlist.
+1. Re-run AC/transient/noise `.measure` across every (PVT, RC) pair on the extracted netlists, then Monte-Carlo at the worst post-layout corner of each spec under the same policy as pre-layout: ≥ `constraints.yield.mc_samples` samples (default 200) per worst corner, each gated spec passing mean − k·σ (min limit) or mean + k·σ (max limit), k = `constraints.yield.target_sigma` (default 3).
 2. Collect the worst-case per spec and the limiting corner, exactly as circuit-simulation does pre-layout.
 3. Use tight solver tolerances; the added parasitics can change convergence — re-tune options, not specs.
 4. Closed-loop blocks (`constraints.closed_loop` set): run the closed-loop lock transient on the extracted netlist for **every** N in `closed_loop.n_values` × every sign-off corner (the testbench divider must support every N; none may be skipped), measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`, measure PM on the extracted netlist with one of the circuit-simulation methods (`loop_gain_ac`, `pss_pac` or `step_fit`, see that skill), and write one `post_layout.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`. A loop model fed with post-layout Kvco/Icp is `analytic`: record it only as a cross-check; `stage-done` refuses `tapeout_signoff` while a `requires_simulation` figure is null or `analytic`.
@@ -157,7 +157,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 | Post-layout specs | pass at all sign-off corners on the extracted netlist |
 | Degradation | `spec_degradation_pct` within budget |
 | Stability | `worst_pm_deg` ≥ `specs.phase_margin_deg` with margin |
-| Yield | Monte-Carlo yield ≥ `constraints.yield.target_sigma` (where applicable) |
+| Yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst post-layout corner, ≥ `mc_samples` samples per corner |
 | Closed loop | (when `constraints.closed_loop` set) every (corner, N) row of `post_layout.closed_loop` has `pass: true` |
 | Tape-out gate | `tapeout_signoff` checkpoint approved (human) |
 
@@ -186,11 +186,11 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 **Required at entry (`pex_netlist_assembly`) — hard-fail if missing:**
 - `design_state.pex.netlist` — the extracted netlist to sign off
 - at least one non-null entry in `constraints.specs` — the specs to re-verify
-- `constraints.corners.process` (≥ 1) — the sign-off corner set
 
 **Optional (schema defaults apply when absent):**
 - `constraints.specs.phase_margin_deg` (default: 60)
-- `constraints.yield.target_sigma` (default: 3)
+- `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 200 per worst corner)
+- `constraints.corners` (default: TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 %, RC pairing as in rule 3 of `pex_netlist_assembly`); apply with a WARN, never nominal only
 
 Skip constraint validation entirely when invoked in re-validation / fix-request-servicing mode.
 

@@ -231,12 +231,18 @@ skill as `design_state.schema.json` (validate state with it). See also
     "evm_pct": null
   },
   "corners": {
-    "process": ["tt"],
+    "source": "default",
+    "process": ["tt", "ss", "ff", "sf", "fs"],
     "mismatch": true,
-    "temp_c": [27],
-    "voltage_pct": [0]
+    "temp_c": [-40, 27, 125],
+    "voltage_pct": [-10, 0, 10],
+    "rc": [
+      { "process": "ss", "temp_c": 125, "rc_corners": ["cworst", "rcworst"] },
+      { "process": "ff", "temp_c": -40, "rc_corners": ["cbest", "rcbest"] },
+      { "process": "*",  "temp_c": "*", "rc_corners": ["typical"] }
+    ]
   },
-  "yield": { "target_sigma": 3, "mc_samples": 1000 },
+  "yield": { "source": "default", "target_sigma": 3, "mc_samples": 200, "mc_corners": "worst" },
   "area_um2": null,
   "pdk": null,
   "closed_loop": {
@@ -267,6 +273,60 @@ Writers and readers of the newer keys:
 - `manufacturing_grid_um` (read by circuit-design): every W/L/R/C drawn dimension is snapped
   to this grid before netlisting.
 
+#### Default sign-off corner set and Monte Carlo policy
+
+This is the one place the default corner set and Monte Carlo policy are defined; every other
+skill points here. It applies only where the SPEC is silent. Whatever the SPEC states
+(corners, temperatures, supply range, RC corners, sample count, sigma) wins, key by key.
+
+analog-architecture (`spec_capture`) writes the result into `constraints.corners` and
+`constraints.yield`, with `source: "spec"` when the SPEC gave the values and `source:
+"default"` when this policy filled them in (`"mixed"` when it filled in only some keys). A
+downstream stage that finds a key absent applies the same default, with a WARN in its history
+`reason`; it never falls back to a nominal-only sweep.
+
+**PVT (pre-layout and post-layout):**
+
+| Key | Default |
+|---|---|
+| `corners.process` | `["tt", "ss", "ff", "sf", "fs"]` (the PDK's names for them; a PDK without skewed SF/FS models runs the corners it ships and records the missing ones) |
+| `corners.temp_c` | `[-40, 27, 125]` |
+| `corners.voltage_pct` | `[-10, 0, 10]` (supply ±10% around `supply.vdd_v`) |
+| `corners.mismatch` | `true` |
+
+The sweep is the full product: 5 process × 3 temperature × 3 supply = 45 points per testbench.
+
+**RC corners (post-layout only), `corners.rc`:** each PVT point is simulated on the extracted
+netlist of the RC corners paired with it. The rows are matched in order and the first match wins:
+
+| Process | Temperature | RC corners |
+|---|---|---|
+| `ss` | hottest (`max(temp_c)`) | `cworst`, `rcworst` |
+| `ff` | coldest (`min(temp_c)`) | `cbest`, `rcbest` |
+| every other point | any | `typical` |
+
+parasitic-extraction therefore extracts every RC corner that `corners.rc` names (by default
+`typical`, `cworst`, `rcworst`, `cbest`, `rcbest`). If the PDK ships no deck for one of
+them, it extracts the ones it has, lists the missing ones in `pex.rc_corners_missing`, and
+post-layout-signoff runs those pairs on `typical` and says so in its sign-off report.
+
+**Monte Carlo, `constraints.yield`:**
+
+- Where: at the worst corner of each spec (`mc_corners: "worst"`), i.e. the limiting corner
+  that `corner_analysis` (or `post_layout_corner_sim`) found for that spec. Several specs that
+  share a worst corner share one run.
+- How many: at least `mc_samples` (default **200**) process + mismatch samples per worst
+  corner. Fewer samples is a failed run, never a pass (see circuit-simulation §monte_carlo
+  for the long-transient case).
+- Pass rule, per spec at its worst corner, with k = `target_sigma` (default 3):
+  - a **min** limit passes when mean − k·σ ≥ limit;
+  - a **max** limit passes when mean + k·σ ≤ limit;
+  - a two-sided spec checks both;
+  - a **typ**-only figure is reported, never gated.
+- Record mean, σ, n and the margin per spec. The yield sigma reported is the smallest
+  signed margin in σ over the gated specs: (mean − limit) / σ for a min limit, (limit − mean) / σ
+  for a max limit. It passes when it is ≥ k.
+
 #### Result blocks referenced by the loop
 
 - `sim.closed_loop[]` and `post_layout.closed_loop[]`: one row per corner × N,
@@ -282,10 +342,12 @@ Writers and readers of the newer keys:
 |---|---|
 | `supply.vdd_v` | circuit-design, circuit-simulation, all downstream |
 | at least one non-null entry in `specs` (or `rf_specs` for RF blocks) | circuit-design, circuit-simulation, rf-design |
-| `corners.process` (≥ 1 entry) | circuit-simulation, post-layout-signoff |
 | `pdk` | circuit-design, custom-layout, physical-verification, extraction |
 
 All other keys are **optional** — absent keys fall back to the schema default with a WARN.
+`corners` and `yield` are optional because the default corner set and Monte Carlo policy
+(above) fill them in; an absent `corners.process` means the five default process corners,
+never `["tt"]` alone.
 
 #### Stage-entry constraint validation rule
 
