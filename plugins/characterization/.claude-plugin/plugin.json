@@ -1,6 +1,6 @@
 {
   "name": "analog-design-characterization",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Timing/power/noise characterization and Liberty (.lib) / behavioral model generation",
   "author": {
     "name": "hdl-tools",

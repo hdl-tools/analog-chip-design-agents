@@ -5,7 +5,7 @@ description: >
   against the pre-layout design, and gate tape-out. Use when closing a block's specs on the
   extracted netlist, quantifying parasitic degradation, or driving the tape-out approval gate.
   Opens fix_requests routed to custom-layout or circuit-design on post-layout spec loss.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

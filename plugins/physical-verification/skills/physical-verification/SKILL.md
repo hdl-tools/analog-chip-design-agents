@@ -5,7 +5,7 @@ description: >
   physically-clean GDS. Use when verifying a custom layout against the foundry rule deck and
   the source netlist, or re-validating after a custom-layout fix_request was serviced. Opens
   fix_requests routed to custom-layout on DRC/LVS failures.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

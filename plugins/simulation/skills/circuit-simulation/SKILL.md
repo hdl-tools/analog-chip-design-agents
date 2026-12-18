@@ -5,7 +5,7 @@ description: >
   stability, PVT corners, and Monte-Carlo yield analysis, ending in electrical-spec
   sign-off. Use when verifying an analog block's specs across corners, debugging
   convergence, or closing Monte-Carlo yield on a SPICE netlist.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

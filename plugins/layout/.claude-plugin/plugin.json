@@ -1,6 +1,6 @@
 {
   "name": "analog-design-layout",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Analog custom layout \u2014 floorplan, matched device generation, symmetry/shielded place and route",
   "author": {
     "name": "hdl-tools",

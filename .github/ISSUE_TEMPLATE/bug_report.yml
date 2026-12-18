@@ -22,7 +22,7 @@ body:
     attributes:
       label: Version
       description: Release tag, npm version, or commit hash
-      placeholder: "v1.0.0 / 1.0.0 / 5e189e0"
+      placeholder: "v1.2.0 / 1.2.0 / 5e189e0"
     validations:
       required: true
 

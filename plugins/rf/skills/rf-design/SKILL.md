@@ -7,7 +7,7 @@ description: >
   are stage-local first (spec/stability → topology_matching, convergence → harmonic_balance); when a
   cap is exhausted RF opens a cross-domain fix_request (circuit-design for device rework, em-modeling
   for a passive shortfall) and reads the EM-modeling passive model as a data dependency.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

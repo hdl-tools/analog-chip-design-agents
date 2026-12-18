@@ -4,7 +4,7 @@ description: >
   EDA tool detection, wrapper deployment, and MCP configuration for analog/mixed-signal +
   RF design environments. Use when setting up a workstation, verifying tool availability
   before a domain flow, or generating per-tool install scripts with TCL modulefiles.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

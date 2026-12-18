@@ -5,7 +5,7 @@ description: >
   and matching constraints to a clean, DRC-ready layout. Use when turning a sign-off-ready
   schematic into a GDS layout, or servicing a fix_request that repairs the layout after a
   DRC/LVS or parasitic-degradation failure.
-version: 1.0.0
+version: 1.2.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

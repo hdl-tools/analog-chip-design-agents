@@ -6,7 +6,7 @@ Implements MCP protocol 2024-11-05 over stdio (JSON-RPC 2.0, newline-delimited).
 
 Usage:
     python3 mcp-adapter.py --wrapper /path/to/wrap-TOOL.sh --tool TOOL \\
-        [--description "Short description"] [--version 1.0.0]
+        [--description "Short description"] [--version 1.2.0]
 
 Environment:
     TOOL_TIMEOUT_S   Kill timeout in seconds for the wrapper process (default: 300)
@@ -226,7 +226,7 @@ def main():
     parser.add_argument("--wrapper", required=True, help="Absolute path to the wrapper script")
     parser.add_argument("--tool", required=True, help="Tool name (ngspice, xyce, magic, ...)")
     parser.add_argument("--description", default="", help="One-line description shown in tools/list")
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.2.0")
     args = parser.parse_args()
 
     try:

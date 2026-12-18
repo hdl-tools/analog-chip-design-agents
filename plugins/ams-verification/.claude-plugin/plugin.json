@@ -1,6 +1,6 @@
 {
   "name": "analog-design-ams-verification",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Mixed-signal co-simulation, connect rules, RNM regression, and coverage closure",
   "author": {
     "name": "hdl-tools",
