@@ -1,13 +1,13 @@
 {
   "name": "analog-design-meta",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Cross-domain pipeline orchestrator \u2014 design_state.json fix_request loop with iteration cap and checkpoints",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/analog-pipeline-orchestration"

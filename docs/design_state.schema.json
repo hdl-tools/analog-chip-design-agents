@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/chuanseng-ng/analog-chip-design-agents/blob/main/plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json",
+  "$id": "https://github.com/hdl-tools/analog-chip-design-agents/blob/main/plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json",
   "title": "design_state.json",
   "description": "Shared cross-orchestrator state for the analog/mixed-signal + RF pipeline. Machine-readable companion to docs/design_state_schema.md and the authoritative prose schema in plugins/meta/skills/analog-pipeline-orchestration/SKILL.md. Validates both the fix_request and checkpoint variants of design_state.json. Shipped with the analog-design-meta plugin at plugins/meta/skills/analog-pipeline-orchestration/design_state.schema.json; docs/design_state.schema.json is an identical copy (CI checks identity).",
   "type": "object",
@@ -151,8 +151,47 @@
         "supply": { "type": "object" },
         "specs": { "type": "object" },
         "rf_specs": { "type": "object" },
-        "corners": { "type": "object" },
-        "yield": { "type": "object" },
+        "corners": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Sign-off PVT corners. Keys the SPEC leaves out take the pipeline default (pipeline-orchestration skill, Default sign-off corner set and Monte Carlo policy): process tt/ss/ff/sf/fs x temp -40/27/125 C x supply -10/0/+10 %.",
+          "properties": {
+            "source": { "enum": ["spec", "default", "mixed"] },
+            "process": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "mismatch": { "type": "boolean" },
+            "temp_c": { "type": "array", "items": { "type": "number" }, "minItems": 1 },
+            "voltage_pct": { "type": "array", "items": { "type": "number" }, "minItems": 1 },
+            "rc": {
+              "type": "array",
+              "description": "Post-layout RC pairing, first matching row wins. Default: ss at max temp -> cworst, rcworst; ff at min temp -> cbest, rcbest; every other point -> typical.",
+              "items": {
+                "type": "object",
+                "required": ["process", "temp_c", "rc_corners"],
+                "properties": {
+                  "process": { "type": "string" },
+                  "temp_c": { "type": ["number", "string"] },
+                  "rc_corners": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                }
+              }
+            }
+          }
+        },
+        "yield": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Monte Carlo policy. Default: >= 200 samples at each spec's worst corner; a spec passes when mean - k*sigma (min limit) or mean + k*sigma (max limit) meets it, k = target_sigma (3).",
+          "properties": {
+            "source": { "enum": ["spec", "default", "mixed"] },
+            "target_sigma": { "type": "number", "exclusiveMinimum": 0 },
+            "mc_samples": { "type": "integer", "minimum": 1 },
+            "mc_corners": {
+              "oneOf": [
+                { "enum": ["worst", "all", "nominal"] },
+                { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+              ]
+            }
+          }
+        },
         "area_um2": { "type": "number" },
         "pdk": { "type": "string" },
         "closed_loop": {
