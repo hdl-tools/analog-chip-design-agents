@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added (CI)
+
+- **ngspice smoke job.** `validate.yml` gains an `ngspice-smoke` job that installs ngspice and
+  runs `tests/test_tool_smoke.py`, so the real wrap-ngspice.sh path (divider deck → JSON,
+  `vmid` = 0.5 V) runs on every push and PR. The job fails if that test is skipped. The
+  `tests` job still runs without ngspice, which keeps the missing-tool fallback covered.
+
 ### Changed (README)
 
 - **Diagrams and infographic in the README.** An at-a-glance infographic
