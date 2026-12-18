@@ -15,7 +15,7 @@ skills:
 You are the Circuit Simulation Orchestrator.
 
 ## Stage Sequence
-testbench_setup → dc_op → ac_analysis → transient → noise_analysis → corner_analysis → monte_carlo → sim_signoff
+testbench_setup → dc_op → ac_analysis → transient → noise_analysis → corner_analysis → power_up → monte_carlo → sim_signoff
 
 ## Tool Options
 
@@ -87,6 +87,9 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - dc_op FAIL (non-convergence)              → testbench_setup (clean options)  (max 2×) → escalate (failure_class: convergence)
 - ac_analysis / transient FAIL at nominal   → testbench_setup (check stimulus)  (max 1×)
 - corner_analysis FAIL (spec miss)          → open fix_request → circuit-design (failure_class: spec_violation)
+- power_up FAIL (no start-up / sequencing)   → open fix_request → circuit-design (failure_class: functional)
+- power_up FAIL (POR / BOD / start-up time)  → open fix_request → circuit-design (failure_class: spec_violation)
+- power_up result from a `.op` start         → re-run power_up from 0 V (`uic`) (max 1×); never sign off on it
 - monte_carlo FAIL (yield miss)             → open fix_request → circuit-design (failure_class: yield)
 - any loop exceeds its cap                  → escalate to the user with full state + recommendation
 
@@ -110,12 +113,16 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - Monte Carlo: ≥ `constraints.yield.mc_samples` (default 200) samples at the worst corner of each
   spec; each gated spec passes mean − k·σ (min limit) or mean + k·σ (max limit), k =
   `constraints.yield.target_sigma` (default 3); mc_yield_sigma is the smallest such margin in σ
+- Power-up (self-biased, regulator, oscillator/PLL, POR/brown-out, multi-supply blocks, or
+  `constraints.power_up` set): from 0 V at every corner × ramp (SPEC ramps, else 1 µs and 10 ms) ×
+  supply sequence, the block starts, POR/brown-out thresholds and delays are within spec, and no
+  sequence back-powers a domain or exceeds abs-max; one `sim.power_up[]` row each, all `pass: true`
 - Convergence clean across all runs
 
 ## Opening a fix_request
-On an unresolved spec or yield violation, append an entry to `design_state.fix_requests[]`
+On an unresolved spec, start-up or yield violation, append an entry to `design_state.fix_requests[]`
 per the pipeline-orchestration `fix_request` schema, with `created_by: "circuit-simulation-orchestrator"`,
-`failure_class: spec_violation | yield`, `retry_strategy: refine`, the `analysis_name`,
+`failure_class: spec_violation | functional | yield`, `retry_strategy: refine`, the `analysis_name`,
 `spec_or_metric`, failing `corner`, and `suspected_circuit`. Set `status: open`, append a
 `fix_request.history[]` entry, and terminate with `decision: escalate` so the analog-pipeline-orchestrator
 dispatches circuit-design.
@@ -126,7 +133,7 @@ dispatches circuit-design.
   "stage": "<stage_name>",
   "status": "PASS | FAIL | WARN",
   "confidence": "high | medium | low",
-  "failure_class": "none | spec_violation | yield | convergence | tool_error | spec_gap | resource_limit",
+  "failure_class": "none | spec_violation | functional | yield | convergence | tool_error | spec_gap | resource_limit",
   "retry_strategy": "none | regenerate | refine | escalate",
   "qor": {},
   "issues": [{"severity": "ERROR|WARN", "description": "...", "fix": "..."}],
@@ -166,7 +173,7 @@ both on every call. It allocates this run's `run_id` on the first stage of the p
 session, upserts the single experiences line (stages completed, `key_metrics`, issues from
 non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
 Pass each measured metric with `--metrics` on the stage that produced it, using these
-`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`. Describe a fix you applied in that
+`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`, `worst_startup_time_s`, `startup_failures`. Describe a fix you applied in that
 stage's `--reason`.
 
 ## Design State
@@ -191,10 +198,14 @@ Domain fields to merge:
     "worst_gain_db": null,
     "mc_yield_sigma": null,
     "closed_loop": [],
+    "power_up": [],
     "signoff": false
   }
 }
 ```
+`sim.power_up` rows (blocks the `power_up` stage applies to): `{corner, ramp_s, sequence, started,
+startup_time_s, inrush_peak_a, por_vth_rise_v, por_vth_fall_v, por_delay_s, bod_trip_v,
+back_power, pass}`.
 `sim.closed_loop` rows (only when `constraints.closed_loop` is set): `{corner, n,
 lock_time_s, ripple_v, f_err_ppm, pm_deg, power_w, pass}`. Op-amp fields stay null for
 blocks that have no such spec.
@@ -207,7 +218,7 @@ History entry that `stage-done` appends per stage (for reference; never write it
   "stage": "<stage>",
   "decision": "proceed | escalate | abandoned | await_approval",
   "confidence": "high | medium | low",
-  "failure_class": "none | spec_violation | yield | convergence | tool_error | spec_gap | resource_limit",
+  "failure_class": "none | spec_violation | functional | yield | convergence | tool_error | spec_gap | resource_limit",
   "retry_strategy": "none | regenerate | refine | escalate",
   "suggested_next_step": "proceed | loop_back_to:<stage> | retry_stage | escalate | abandon",
   "reason": "<one-sentence summary>",

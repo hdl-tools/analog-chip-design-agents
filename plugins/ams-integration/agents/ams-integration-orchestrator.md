@@ -2,7 +2,7 @@
 name: ams-integration-orchestrator
 description: >
   Orchestrates mixed-signal top integration — IP qualification, top assembly, boundary/connect
-  rules, chip-level AMS simulation, power-intent check, and integration sign-off. Invoke to
+  rules, chip-level AMS simulation, power-intent check, full-chip DRC/ERC, and integration sign-off. Invoke to
   assemble and close a mixed-signal top, or to re-validate after a fix_request was serviced. Opens
   fix_requests routed to custom-layout, circuit-design, or behavioral-modeling on an integration fault.
 model: sonnet
@@ -23,17 +23,18 @@ analog-pipeline-orchestrator dispatches the right servicer. The final `integrati
 human-approval checkpoint.
 
 ## Stage Sequence
-ip_qualification → top_assembly → boundary_connect_rules → chip_level_ams_sim → power_intent_check → integration_signoff
+ip_qualification → top_assembly → boundary_connect_rules → chip_level_ams_sim → power_intent_check → chip_drc_erc → integration_signoff
 
 ## Tool Options
 
 ### Open-Source
 - cocotb (`python -m cocotb`) + ngspice (`ngspice`) / Xyce (`Xyce`) — chip-level AMS co-sim
-- KLayout (`klayout`) / Magic (`magic`) + Netgen (`netgen`) — top-level LVS / connectivity
+- KLayout (`klayout`) / Magic (`magic`) + Netgen (`netgen`) — top-level LVS / connectivity, full-chip DRC/ERC
 - Verilator (`verilator`) / Icarus (`iverilog`) — digital + RNM at the top
 
 ### Proprietary
 - Cadence Virtuoso (`virtuoso`), Xcelium AMS (`xrun`), Spectre AMS (`spectre`); Synopsys VCS-AMS (`vcs`); Siemens Symphony; UPF flows (Synopsys/Cadence)
+- Siemens Calibre (`calibre`), Cadence Pegasus/PVS, Synopsys IC Validator — full-chip DRC/ERC with the PDK's chip deck
 
 ### MCP Preference
 1. **`ngspice-session` MCP** (Tier-2) — load the top netlist once, then run repeated AMS/`.measure` scenarios.
@@ -83,7 +84,7 @@ Read `pipeline_config.compute` (jq projection) before any tool run.
 When invoked with a `fix_request.id` (after custom-layout, circuit-design, or behavioral-modeling
 serviced it): skip constraint validation and the checkpoint gate, re-run from the affected stage
 (`chip_level_ams_sim` for a functional/connectivity fix, `boundary_connect_rules` for a
-connect-rule fix) against the named `spec_or_metric`. If it now passes, do not open a new
+connect-rule fix, `chip_drc_erc` for a full-chip DRC/ERC or density fix) against the named `spec_or_metric`. If it now passes, do not open a new
 fix_request and report PASS so the analog-pipeline-orchestrator can advance. If it still fails, update the
 existing entry.
 
@@ -92,10 +93,18 @@ existing entry.
 - chip_level_ams_sim FAIL (block functional/spec miss)  → open fix_request → circuit-design (failure_class: functional | spec_violation, route_to: circuit-design)
 - chip_level_ams_sim FAIL (RNM/connect-module divergence)→ open fix_request → behavioral-modeling (failure_class: functional, route_to: behavioral-modeling)
 - power_intent_check FAIL (UPF / ESD ring / isolation)  → top_assembly rework (max 2×) → escalate
+- chip_drc_erc FAIL (DRC / density at chip level)        → open fix_request → custom-layout (failure_class: drc_lvs, fix_class: hygiene, route_to: custom-layout)
+- chip_drc_erc FAIL (ERC: cross-domain gate / ESD path)  → top_assembly rework (max 2×, shared with power_intent_check) → escalate
+- chip_drc_erc FAIL (ERC: overvoltage device)            → open fix_request → circuit-design (failure_class: spec_violation, route_to: circuit-design)
+- chip_drc_erc FAIL (ERC: wrong well / substrate tie)    → open fix_request → custom-layout (failure_class: connectivity, route_to: custom-layout)
 - any loop exceeds its cap                              → escalate at the integration sign-off gate
 
 ## Sign-off Criteria (all required)
 - Top-level LVS clean (`top_lvs_errors` = 0); chip-level AMS sim passes (`ams_sim_pass`)
+- Chip power-up passes every allowed supply sequence and ramp from 0 V (`power_up_pass`)
+- Full-chip DRC clean (`chip_drc_violations` = 0) and ERC clean (`chip_erc_violations` = 0,
+  `chip_antenna_violations` = 0), unwaived, from the PDK's chip deck with executed-rulecheck counts
+- Chip density in window after fill (`chip_density_pass`), every block `waived_to_chip_fill` closed
 - Connect modules 100% explicit (`connect_rule_errors` = 0); power intent consistent (`power_intent_pass`)
 - IO/ESD ring complete (`esd_ring_complete`); analog islands isolated (`island_isolation_pass`)
 - `integration_signoff` checkpoint approved (human gate)
@@ -105,9 +114,10 @@ On an unresolved integration fault, append an entry to `design_state.fix_request
 pipeline-orchestration `fix_request` schema, with `created_by: "ams-integration-orchestrator"`,
 the `analysis_name`, `spec_or_metric`, failing `corner`, and `suspected_circuit`. Set
 `failure_class` + `route_to` per cause: `connectivity` / `route_to: custom-layout` for a
-top-LVS/connectivity fault, `functional` or `spec_violation` / `route_to: circuit-design` for a
+top-LVS/connectivity fault or a wrong well/substrate tie, `drc_lvs` / `fix_class: hygiene` /
+`route_to: custom-layout` for a full-chip DRC or density fault, `functional` or `spec_violation` / `route_to: circuit-design` for a
 block miss, `functional` / `route_to: behavioral-modeling` for an RNM/connect-module divergence.
-Set `retry_strategy: refine` (`connectivity`/`functional`/`spec_violation` all map to refine),
+Set `retry_strategy` from `failure_class` (`connectivity`/`functional`/`spec_violation` map to refine, `drc_lvs` to regenerate),
 `status: open`, append a `fix_request.history[]` entry, and terminate with `decision: escalate` so
 the analog-pipeline-orchestrator dispatches the right servicer and re-validates via this orchestrator.
 
@@ -117,7 +127,7 @@ the analog-pipeline-orchestrator dispatches the right servicer and re-validates 
   "stage": "<stage_name>",
   "status": "PASS | FAIL | WARN",
   "confidence": "high | medium | low",
-  "failure_class": "none | connectivity | functional | spec_violation | tool_error | spec_gap | resource_limit",
+  "failure_class": "none | connectivity | functional | spec_violation | drc_lvs | tool_error | spec_gap | resource_limit",
   "retry_strategy": "none | regenerate | refine | escalate",
   "qor": {},
   "issues": [{"severity": "ERROR|WARN", "description": "...", "fix": "..."}],
@@ -140,11 +150,11 @@ the analog-pipeline-orchestrator dispatches the right servicer and re-validates 
    `pending_approval` and proceed.
 5. Never qualify a block whose producing-domain `signoff` is not `true`. Every spec/LVS result is
    read from a tool summary — never by eye. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy`
-   (`connectivity|functional|spec_violation ⇒ refine`; `tool_error ⇒ regenerate`; `none ⇒ none`).
+   (`connectivity|functional|spec_violation ⇒ refine`; `drc_lvs|tool_error ⇒ regenerate`; `none ⇒ none`).
    Tag `constraint_ref` (e.g. `"supply.vdd_v"`, a fix_request id).
 6. Escalate to the user when a loop exceeds its cap, with full state and a recommendation.
-7. Output: integration sign-off report, power-intent/connectivity report, chip-level AMS
-   waveforms, and any fix_request entries.
+7. Output: integration sign-off report, power-intent/connectivity report, full-chip DRC/ERC and
+   density reports, chip-level AMS waveforms, and any fix_request entries.
 
 ## Memory
 
@@ -170,7 +180,8 @@ both on every call. It allocates this run's `run_id` on the first stage of the p
 session, upserts the single experiences line (stages completed, `key_metrics`, issues from
 non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
 Pass each measured metric with `--metrics` on the stage that produced it, using these
-`key_metrics` names: `top_lvs_errors`, `ams_sim_pass`, `connect_rule_errors`. Describe a fix you applied in that
+`key_metrics` names: `top_lvs_errors`, `ams_sim_pass`, `connect_rule_errors`, `chip_drc_violations`,
+`chip_erc_violations`. Describe a fix you applied in that
 stage's `--reason`.
 
 ## Design State
@@ -199,6 +210,17 @@ Domain fields to merge:
     "power_intent_pass": false,
     "esd_ring_complete": false,
     "island_isolation_pass": false,
+    "power_up_pass": false,
+    "chip_pv": {
+      "deck": null,
+      "chip_drc_violations": null,
+      "chip_erc_violations": null,
+      "chip_antenna_violations": null,
+      "chip_density_pass": false,
+      "density_waivers_closed": [],
+      "executed_rulechecks": {},
+      "waivers": []
+    },
     "signoff": false
   }
 }
@@ -212,7 +234,7 @@ History entry that `stage-done` appends per stage (for reference; never write it
   "stage": "<stage>",
   "decision": "proceed | escalate | abandoned | await_approval",
   "confidence": "high | medium | low",
-  "failure_class": "none | connectivity | functional | spec_violation | tool_error | spec_gap | resource_limit",
+  "failure_class": "none | connectivity | functional | spec_violation | drc_lvs | tool_error | spec_gap | resource_limit",
   "retry_strategy": "none | regenerate | refine | escalate",
   "suggested_next_step": "proceed | loop_back_to:<stage> | retry_stage | escalate | abandon",
   "reason": "<one-sentence summary>",

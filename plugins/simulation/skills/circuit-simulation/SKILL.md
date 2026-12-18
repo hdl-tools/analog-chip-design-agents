@@ -136,7 +136,7 @@ analog-pipeline-orchestrator.
 1. Run large- and small-signal transient: slew, settling, overshoot, step response.
 2. Measure settling time to the spec's error band; measure slew rate on both edges.
 3. Use tight `reltol`/`abstol` for settling measurements; verify timestep does not alias.
-4. Check startup/power-on behaviour for biased blocks.
+4. Start-up, power sequencing, POR and brown-out are verified at `power_up`, across supply ramps and corners; here only confirm the block is in its operating state before measuring.
 5. Ripple / small-error measurements (e.g. control-voltage ripple, f error): set tight tolerances (e.g. `reltol` ≤ 1e-4, `chgtol` ≤ 1e-18 or the simulator's equivalent) — default tolerances can inflate numerical ripple ~2×. Confirm by tightening once more; the metric must change < 10%.
 6. Closed-loop (`constraints.closed_loop` set): run lock transients for every N in `n_values` and measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`.
 
@@ -197,6 +197,66 @@ analog-pipeline-orchestrator.
 
 ---
 
+## Stage: power_up
+
+Applies to every block with a self-biased reference or bias generator, a regulator, an
+oscillator or PLL, a POR or brown-out detector, more than one supply, or a `constraints.power_up`
+entry. For any other block, record the stage as not applicable, with the reason.
+
+### Domain Rules
+1. **Start from zero.** Begin every run with all supplies, nodes and states at 0 V (`uic` / `.ic`
+   all nodes 0, or the simulator's equivalent). Never start from a DC operating point: the DC
+   solver finds the intended state and hides a start-up failure.
+2. **Ramps.** Ramp each supply 0 → `vdd` at the SPEC's ramp times. Where the SPEC is silent, use a
+   fast (1 µs) and a slow (10 ms) linear ramp, and say so in the report. Run every ramp at every
+   corner of `corner_analysis`.
+3. **Sequences** (blocks with more than one supply): every power-up and power-down order in
+   `constraints.power_up.sequences`. Where the SPEC is silent, every order for up to 3 supplies,
+   and for more, each supply first and each supply last. For each order, check:
+   - no supply back-powers another through ESD diodes, wells or IO;
+   - no crowbar or latch-up current while a domain is off;
+   - outputs and enables are in their defined safe state while any supply is below its minimum.
+4. **Start-up.** Every self-biased circuit leaves its degenerate (zero-current) state at every
+   corner and ramp. Measure `startup_time_s` from the last supply reaching its minimum to every
+   output within its settling band, and the peak inrush current. A start-up that depends on a
+   fast ramp, or on a leakage path the model does not guarantee, is a failure.
+5. **POR.** Measure the rising (assert-release) and falling (assert) thresholds, the hysteresis,
+   and the reset pulse width or delay at every corner and ramp. On the slow ramp the reset must
+   still be released exactly once, with no chatter. Check a power cycle that drops only to an
+   intermediate voltage (below the falling threshold, not to 0 V) and returns: the POR must
+   re-assert and release again.
+6. **Brown-out.** Dip the supply below the brown-out threshold for longer than the filter time:
+   it must trip. Dip it for shorter than the filter time, or to just above the threshold: it
+   must not trip. Recovery must re-run the POR sequence where the SPEC says so.
+7. **Abs-max.** No device sees more than its voltage rating during any ramp, sequence or overshoot
+   (the reliability SOA check reuses these transients).
+8. Limits come from the SPEC (`constraints.power_up`). A POR or brown-out block whose SPEC gives
+   no thresholds is a `spec_gap`; do not invent them. A miss is a **`functional`**
+   (start-up, sequencing) or **`spec_violation`** (threshold, delay, time) `fix_request` → circuit-design.
+9. Write one `sim.power_up[]` row per (corner, ramp, sequence):
+   `{corner, ramp_s, sequence, started, startup_time_s, inrush_peak_a, por_vth_rise_v,
+   por_vth_fall_v, por_delay_s, bod_trip_v, back_power, pass}` (fields that do not apply are null).
+
+### QoR Metrics to Evaluate
+- Every (corner, ramp, sequence) row has `started: true` and `pass: true`
+- Start-up time, POR thresholds, hysteresis and delay, and brown-out trip within `constraints.power_up`
+- No back-powering, crowbar current or abs-max violation in any sequence
+
+### Common Issues & Fixes
+| Issue | Fix |
+|-------|-----|
+| Reference stays at zero current on the slow ramp | fix_request → circuit-design (start-up device / kick path) |
+| Started only because the run began from `.op` | Re-run from 0 V with `uic`; the earlier result is invalid |
+| POR never releases or chatters on the slow ramp | fix_request → circuit-design (hysteresis / comparator offset) |
+| POR not re-armed after a partial power cycle | fix_request → circuit-design (discharge path for the POR timing node) |
+| Current into an off domain through an ESD diode or well | fix_request → circuit-design, and flag to custom-layout / ams-integration |
+
+### Output Required
+- Power-up report: start-up per corner and ramp, sequence matrix, POR / brown-out thresholds, inrush
+- `sim.power_up[]` rows
+
+---
+
 ## Stage: monte_carlo
 
 ### Domain Rules
@@ -224,6 +284,7 @@ analog-pipeline-orchestrator.
 | All transient specs | pass at all corners |
 | Noise | within spec |
 | Closed loop (when `constraints.closed_loop` set) | every (corner, N) in `sim.closed_loop` passes lock time, ripple, PM, power |
+| Power-up (blocks the `power_up` stage applies to) | every (corner, ramp, sequence) row in `sim.power_up` has `pass: true`; POR / brown-out thresholds within `constraints.power_up` |
 | Parasitic margin | specs met with `constraints.parasitic_margin` applied |
 | Monte-Carlo yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst corner, ≥ `mc_samples` samples per corner |
 | Convergence | clean across all runs |
@@ -254,6 +315,7 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 - `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 200 per worst corner), `constraints.yield.mc_corners` (default: `"worst"`)
 - These defaults are the pipeline's default corner set and Monte Carlo policy; apply them with a WARN in the history `reason`
 - `constraints.closed_loop`, `constraints.parasitic_margin` — gate on them when set
+- `constraints.power_up` (ramp times, sequences, start-up time, POR / brown-out limits); ramps default to 1 µs and 10 ms and sequences to every order when absent; a POR / brown-out block without thresholds is a `spec_gap`
 
 Skip constraint validation entirely when invoked in fix-request-servicing/re-validation mode.
 

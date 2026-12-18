@@ -37,8 +37,8 @@ Before executing or advising on **any** stage, read the following if they exist:
 ## Purpose
 
 Assemble the mixed-signal top from signed-off analog/RF/digital IP: qualify each block, build the
-top netlist, define boundary/connect rules, run chip-level AMS simulation, and verify power intent
-through integration sign-off. Six stages with explicit QoR gates. This is the **top-level
+top netlist, define boundary/connect rules, run chip-level AMS simulation, verify power intent,
+and run full-chip DRC/ERC through integration sign-off. Seven stages with explicit QoR gates. This is the **top-level
 integration domain** — it consumes every upstream block's signed-off artifact and, on a fault it
 cannot absorb, opens a `fix_request` the analog-pipeline-orchestrator routes to the offending domain
 (custom-layout for a top-LVS/connectivity fault, circuit-design for a functional/spec miss,
@@ -50,7 +50,7 @@ behavioral-modeling for a connect-module/RNM fault).
 
 ### Open-Source
 - **cocotb** (`python -m cocotb`) + **ngspice** / **Xyce** — chip-level analog-digital co-sim
-- **KLayout** (`klayout`) / **Magic** (`magic`) + **Netgen** (`netgen`) — top-level LVS / connectivity
+- **KLayout** (`klayout`) / **Magic** (`magic`) + **Netgen** (`netgen`) — top-level LVS / connectivity, full-chip DRC/ERC
 - **Verilator** (`verilator`) / **Icarus** (`iverilog`) — digital + RNM at the top
 
 ### Proprietary (detect-only — never installed)
@@ -159,7 +159,15 @@ behavioral-modeling for a connect-module/RNM fault).
    spec maps to a pass/fail assertion/scoreboard, never a waveform eyeball.
 2. Synchronise the analog and digital time domains (no time drift) and confirm inter-block
    handshakes behave correctly with the connect rules in place.
-3. Root-cause any failure: a top-LVS/connectivity fault → `fix_request` to custom-layout
+3. Chip power-up: run the chip's power-up and power-down sequences from 0 V (`uic`, never from a
+   DC operating point) in every order `constraints.power_up.sequences` allows (default: every
+   order for up to 3 supplies, each supply first and last for more), at the SPEC's ramps (default
+   1 µs and 10 ms). Assert that the POR releases resets in the specified order and only once,
+   that digital state is defined after reset, that isolation holds while a domain is off, that no
+   domain is back-powered through IO, ESD or wells, and that brown-out recovery re-runs the reset
+   sequence. Block-level start-up was signed off in circuit-simulation `power_up`; this checks
+   the chip as assembled.
+4. Root-cause any failure: a top-LVS/connectivity fault → `fix_request` to custom-layout
    (`connectivity`); a block functional/spec miss exposed at the top → `fix_request` to
    circuit-design (`functional`/`spec_violation`); an RNM/connect-module divergence → `fix_request`
    to behavioral-modeling (`functional`). A testbench/connect-rule error loops back locally.
@@ -167,6 +175,8 @@ behavioral-modeling for a connect-module/RNM fault).
 ### QoR Metrics to Evaluate
 - Chip-level AMS sim runs to completion with no analog/digital time drift (`ams_sim_pass`)
 - All top-level functional assertions pass; inter-block handshakes correct
+- Chip power-up passes every allowed sequence and ramp (`power_up_pass`): resets released in
+  order, isolation held, no back-powering
 - Failures root-caused to a domain (layout/circuit/model) vs the top testbench
 
 ### Common Issues & Fixes
@@ -211,13 +221,53 @@ behavioral-modeling for a connect-module/RNM fault).
 
 ---
 
+## Stage: chip_drc_erc
+
+### Domain Rules
+1. Run full-chip DRC and ERC on the assembled top GDS (all blocks, top routing, IO/ESD ring, seal
+   ring, chip fill) following [physical-verification §Chip scope](../../../physical-verification/skills/physical-verification/SKILL.md): the full-chip deck and chip top cell, switches set, and
+   executed-rulecheck counts read (a group with 0 executed is `tool_error`).
+2. Close every block density waiver: each block with `physical_verification.density_disposition:
+   waived_to_chip_fill` must be in window on the filled chip.
+3. ERC across power domains: declare every domain's supply and ground nets from the power intent
+   and `constraints.ground_domains`, then check floating wells/gates, well and substrate ties,
+   cross-domain gates without level shifter or isolation, overvoltage on thin-oxide devices, ESD
+   discharge paths from every pad, supply shorts and floating top pins.
+4. Route each violation by cause (table below). A power-intent or ESD-ring cause loops back to
+   `top_assembly` (max 2×, shared with `power_intent_check`); a layout cause opens a fix_request.
+
+### QoR Metrics to Evaluate
+- `chip_drc_violations` = 0 (unwaived)
+- `chip_erc_violations` = 0 (unwaived); `chip_antenna_violations` = 0
+- `chip_density_pass` true, with every `waived_to_chip_fill` block in window
+
+### Common Issues & Fixes
+| Issue | Fix |
+|-------|-----|
+| Spacing / short at a block boundary or in top routing | fix_request (`drc_lvs`, `fix_class: hygiene`) → custom-layout |
+| Waived block out of density window after fill | fix_request (`drc_lvs`, `hygiene`) → custom-layout |
+| Cross-domain gate without level shifter / isolation | Loop back → `top_assembly` |
+| Pad with no ESD discharge path | Loop back → `top_assembly` (IO/ESD ring) |
+| Thin-oxide device on an over-rated net | fix_request (`spec_violation`) → circuit-design |
+| Well / substrate tied to the wrong domain | fix_request (`connectivity`) → custom-layout |
+
+### Output Required
+- Full-chip DRC and ERC reports (deck, switches, executed-rulecheck counts, waivers)
+- Chip density report, with every `waived_to_chip_fill` block closed
+
+---
+
 ## Stage: integration_signoff
 
 ### Sign-off Pass Criteria (all must pass)
 | Check | Criterion |
 |-------|-----------|
 | Top-level LVS | clean — devices + nets matched (`top_lvs_errors` = 0) |
+| Full-chip DRC | `chip_drc_violations` = 0 unwaived, executed-rulecheck counts recorded |
+| Full-chip ERC | `chip_erc_violations` = 0 and `chip_antenna_violations` = 0 unwaived |
+| Chip density | `chip_density_pass`; every block `waived_to_chip_fill` in window after fill |
 | Chip-level AMS sim | passes, time-synchronised, all assertions exercised (`ams_sim_pass`) |
+| Chip power-up | every allowed supply sequence and ramp passes (`power_up_pass`) |
 | Connect modules | 100% explicit, 0 implicit insertions (`connect_rule_errors` = 0) |
 | Power intent | consistent (`power_intent_pass`) |
 | IO/ESD ring | complete (`esd_ring_complete`) |
@@ -232,12 +282,14 @@ behavioral-modeling for a connect-module/RNM fault).
 
 ### Failure Escalation
 - Top-LVS / connectivity fault → `fix_request` (`connectivity`) → custom-layout
+- Full-chip DRC / density fault → `fix_request` (`drc_lvs`, `fix_class: hygiene`) → custom-layout
+- Full-chip ERC: power-intent or ESD-ring cause → `top_assembly` rework (×2); overvoltage device → `fix_request` (`spec_violation`) → circuit-design; wrong well/substrate tie → `fix_request` (`connectivity`) → custom-layout
 - Block functional/spec miss → `fix_request` (`functional`/`spec_violation`) → circuit-design
 - RNM/connect-module divergence → `fix_request` (`functional`) → behavioral-modeling
 - Power-intent inconsistency → `top_assembly` rework (×2) → escalate
 
 ### Output Required
-- Integration sign-off report (LVS, AMS sim, connect modules, power intent, IO ring, isolation)
+- Integration sign-off report (LVS, full-chip DRC/ERC, AMS sim, connect modules, power intent, IO ring, isolation)
 - Chip-level AMS waveforms
 - `fix_request` entries for any unresolved fault
 
