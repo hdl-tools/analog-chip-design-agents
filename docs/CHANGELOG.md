@@ -2,6 +2,20 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Changed (default corners and Monte Carlo)
+
+- **Default sign-off corner set.** When the SPEC gives no corners, simulation and post-layout
+  sign-off sweep TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 % instead of the nominal corner.
+  `corners.process` is no longer a hard-fail constraint.
+- **RC corner pairing.** Post-layout pairs SS-hot with Cworst/RCworst, FF-cold with
+  Cbest/RCbest and every other point with typical; extraction writes one netlist per RC corner
+  (`pex.netlists_by_rc`) and lists any the PDK lacks (`pex.rc_corners_missing`).
+- **Monte Carlo policy.** At least 200 samples at each spec's worst corner (default
+  `mc_samples` was 1000 with no corner rule); a spec passes when mean − 3σ (min limit) or
+  mean + 3σ (max limit) meets it.
+- The SPEC wins key by key; `spec_capture` tags `constraints.corners` / `yield` with
+  `source: spec | default | mixed`. The schema (both copies) describes the new keys.
+
 ### Added (ADC/DAC flow)
 
 - **`converter_characterization` stage** in circuit-simulation (ADC/DAC blocks,
@@ -36,6 +50,17 @@
   copies) now describes. A POR or brown-out block with no thresholds is a `spec_gap`.
 
 ### Fixed (sign-off)
+
+- **Spec limits are the user's (G62).** `stage-done` freezes `constraints` at `spec_capture`
+  and refuses any later `proceed` after a `*max*` limit was raised or a `*min*` lowered, unless a
+  user-approved `pending_approval` (each approval is consumed once) re-freezes it.
+- **Every simulated figure has a measuring stage (G56).** `architecture_signoff` needs
+  `requires_simulation_recipes.<k>.stage` (or `pre_layout_only`) for each `requires_simulation`
+  figure, and a numeric `[min, max]` for every contract key.
+- **F10 runs batch only (G58).** `wrap-tool` inserts `-b` for `f10`, so no GUI windows open.
+- Architecture ripple budget keeps the PFD reset-pulse floor (G57); per-block sub-budgets are
+  re-allocated within the spec before escalating (G61); pipeline child prompts repeat the
+  environment and PATH (G63).
 
 - **Evidence-backed sign-off.** A `*_signoff` stage recorded with `--decision proceed` (all but
   `architecture_signoff`) needs `--evidence <summary_json>` from `wrap-tool`. `stage-done`

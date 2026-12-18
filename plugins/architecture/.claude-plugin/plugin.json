@@ -1,13 +1,13 @@
 {
   "name": "analog-design-architecture",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Signal-chain budgeting, per-block spec allocation, and feasibility for analog/mixed-signal",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/analog-architecture"

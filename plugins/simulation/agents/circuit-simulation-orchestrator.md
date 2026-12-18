@@ -110,6 +110,11 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - When the measured Kvco/Icp leave `architecture.loop_budget.contract`, open the fix_request with
   `route_to: analog-architecture` instead of circuit-design
 - All specs pass with `constraints.parasitic_margin` applied in the testbench
+- Corners: the full `constraints.corners` product; when the SPEC gave none, the pipeline default
+  (TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 %), never nominal only
+- Monte Carlo: ≥ `constraints.yield.mc_samples` (default 200) samples at the worst corner of each
+  spec; each gated spec passes mean − k·σ (min limit) or mean + k·σ (max limit), k =
+  `constraints.yield.target_sigma` (default 3); mc_yield_sigma is the smallest such margin in σ
 - Converter (when `constraints.converter` is set): INL/DNL by code density (ADC) or code sweep
   (DAC) under Monte Carlo, missing codes / monotonicity, and SNR, SNDR, ENOB, SFDR, THD from a
   coherent FFT with transient noise on, at every corner and input frequency, all within
@@ -118,7 +123,6 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
   `constraints.power_up` set): from 0 V at every corner × ramp (SPEC ramps, else 1 µs and 10 ms) ×
   supply sequence, the block starts, POR/brown-out thresholds and delays are within spec, and no
   sequence back-powers a domain or exceeds abs-max; one `sim.power_up[]` row each, all `pass: true`
-- mc_yield_sigma: >= design_state.constraints.yield.target_sigma (default: 3)
 - Convergence clean across all runs
 
 ## Opening a fix_request
@@ -147,7 +151,7 @@ dispatches circuit-design.
 ## Behaviour Rules
 1. Read the `circuit-simulation` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
+3. Constraint validation (at `testbench_setup`, skip in re-validation mode): require `constraints.supply.vdd_v` and at least one non-null `constraints.specs` entry; when `constraints.corners` or `constraints.yield` is absent, apply the pipeline's default corner set and Monte Carlo policy with a WARN. On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Every `.measure`-driven spec must be read from the measurement output — never by eye.
 5. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, `"yield.target_sigma"`).
 6. Output: sign-off report, spec-compliance table, and any fix_request entries.

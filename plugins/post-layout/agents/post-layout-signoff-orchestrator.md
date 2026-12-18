@@ -92,7 +92,11 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
 ## Sign-off Criteria (all required)
 - All post-layout specs pass at every sign-off corner on the extracted netlist
 - spec_degradation_pct within budget; worst_pm_deg >= specs.phase_margin_deg with margin
-- Monte-Carlo yield >= constraints.yield.target_sigma (where applicable)
+- Corners: every PVT point of `constraints.corners` (default TT/SS/FF/SF/FS × −40/27/125 °C ×
+  supply ±10 %) on its paired RC-corner netlist (default SS-hot ↔ cworst/rcworst, FF-cold ↔
+  cbest/rcbest, all others ↔ typical)
+- Monte Carlo: ≥ `constraints.yield.mc_samples` (default 200) samples at each spec's worst
+  post-layout corner; each gated spec passes mean ∓ k·σ, k = `constraints.yield.target_sigma` (default 3)
 - Closed loop (when `constraints.closed_loop` is set): every (corner, N) row of
   `post_layout.closed_loop` — every corner × every N in `n_values`, on the extracted netlist —
   has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
@@ -130,7 +134,7 @@ so the analog-pipeline-orchestrator dispatches the right servicer.
 ## Behaviour Rules
 1. Read the `post-layout-signoff` skill before executing each stage.
 2. Never proceed past a FAIL without applying the loop-back rule.
-3. Constraint validation (at `pex_netlist_assembly`, skip in re-validation mode): require `design_state.pex.netlist`, at least one non-null `constraints.specs` entry, and `constraints.corners.process` (≥ 1). On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
+3. Constraint validation (at `pex_netlist_assembly`, skip in re-validation mode): require `design_state.pex.netlist` and at least one non-null `constraints.specs` entry; when `constraints.corners` or `constraints.yield` is absent, apply the pipeline's default corner set and Monte Carlo policy with a WARN. On a missing required key, set `pending_approval.type="constraint_gap"`, record the stage with `stage-done --decision escalate --failure-class spec_gap`, and halt.
 4. Checkpoint gate (at `tapeout_signoff` only, skip in re-validation mode): if `"tapeout_signoff"` is in `pipeline_config.checkpoints` and not in `approved_checkpoints[].stage`, set `pending_approval.type="checkpoint"`, record the stage with `stage-done --decision await_approval`, print the gate message, and halt without setting `post_layout.signoff=true`. On re-invocation with the checkpoint approved, clear `pending_approval` and proceed.
 5. Every spec must be read from the `.measure` output — never by eye. Per-stage trace: record it with `stage-done` (one call per stage; it appends the `history[]` entry, so never write `history[]` yourself); choose `failure_class` by this mapping, which sets `retry_strategy` (`spec_violation|yield ⇒ refine`; `convergence|tool_error ⇒ regenerate`; `none ⇒ none`). Tag `constraint_ref` (e.g. `"specs.phase_margin_deg"`, a fix_request id).
 6. Output: post-layout sign-off report, margin/degradation analysis, tape-out checklist, and any fix_request entries.
