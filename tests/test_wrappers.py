@@ -106,6 +106,12 @@ def test_unknown_tool_generic_and_missing_tool(tmp_path):
     assert res.returncode == 1 and out["status"] == "FAIL" and "tool not found" in out["errors"][0]
 
 
+def test_f10_forced_batch(tmp_path):
+    _exe(tmp_path, "f10", 'echo "args: $*"\n')
+    res, out = _run(["--", "f10", "run.py"], tmp_path, [tmp_path])
+    assert "args: -b run.py" in Path(out["raw_log"]).read_text(), out
+
+
 def test_site_profile_override(tmp_path):
     site = tmp_path / "site.json"
     site.write_text(json.dumps({"mytool": {"class": "spice", "errors": "BAD"}}))
@@ -263,6 +269,10 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     st["architecture"]["loop_budget"].update(t_slew_s=2e-6, contract={"icp_a": [1e-6, 2e-6]},
                                              requires_simulation=["pm_deg"])
     (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done(args, tmp_path, mem)
+    assert res.returncode == 3 and "requires_simulation_recipes.pm_deg" in out["unmet_signoff"][0], out
+    st["architecture"]["loop_budget"].update(requires_simulation_recipes={"pm_deg": {"stage": "sim_signoff", "testbench": "loop_ac"}})
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert _stage_done(args, tmp_path, mem)[0].returncode == 0
     (tmp_path / "design_state.json").write_text("{}")
     assert _stage_done(args, tmp_path, mem)[0].returncode == 3
@@ -273,6 +283,29 @@ def test_stage_done_architecture_signoff_gate(tmp_path):
     sizing = ["--agent", "circuit-design-orchestrator", "--stage", "device_sizing", "--decision", "proceed"]
     res, out = _stage_done(sizing, tmp_path, mem)
     assert res.returncode == 3 and "topology_selection" in out["unmet_signoff"][0], out
+
+
+def test_spec_limit_relaxed_only_by_user(tmp_path):
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    f = tmp_path / "design_state.json"
+    st = {"constraints": {"closed_loop": {"ripple_max_v": 0.01, "pm_min_deg": 50}}}
+    f.write_text(json.dumps(st))
+    def sd(stage):
+        return _stage_done(["--agent", "a", "--stage", stage, "--decision", "proceed"], tmp_path, mem)
+    assert sd("spec_capture")[0].returncode == 0
+    st = json.loads(f.read_text())
+    st["constraints"]["closed_loop"].update(ripple_max_v=0.025, pm_min_deg=60, c2_f_max=1e-12)
+    f.write_text(json.dumps(st))
+    res, out = sd("biasing")
+    assert res.returncode == 3 and len(out["unmet_signoff"]) == 1 and "ripple_max_v" in out["unmet_signoff"][0], out
+    st["pending_approval"] = {"status": "approved", "approved_by": "user", "approved_at": "t1"}
+    f.write_text(json.dumps(st))
+    assert sd("biasing")[0].returncode == 0
+    st = json.loads(f.read_text())
+    st["constraints"]["closed_loop"]["ripple_max_v"] = 0.05
+    f.write_text(json.dumps(st))
+    assert sd("biasing")[0].returncode == 3  # an approval is consumed once
 
 
 def test_stage_done_pipeline_complete_needs_serviced_fix_requests(tmp_path):
@@ -291,7 +324,8 @@ def test_stage_done_pipeline_complete_needs_serviced_fix_requests(tmp_path):
 def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     mem = tmp_path / "mem"
     mem.mkdir()
-    lb = {"t_slew_s": 1e-6, "contract": {"kvco": [1, 2]}, "requires_simulation": ["pm_deg"]}
+    lb = {"t_slew_s": 1e-6, "contract": {"kvco": [1, 2]}, "requires_simulation": ["pm_deg"],
+          "requires_simulation_recipes": {"pm_deg": {"stage": "sim_signoff"}}}
     st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
 

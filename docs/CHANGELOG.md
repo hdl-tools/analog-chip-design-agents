@@ -18,6 +18,17 @@
 
 ### Fixed (sign-off)
 
+- **Spec limits are the user's (G62).** `stage-done` freezes `constraints` at `spec_capture`
+  and refuses any later `proceed` after a `*max*` limit was raised or a `*min*` lowered, unless a
+  user-approved `pending_approval` (each approval is consumed once) re-freezes it.
+- **Every simulated figure has a measuring stage (G56).** `architecture_signoff` needs
+  `requires_simulation_recipes.<k>.stage` (or `pre_layout_only`) for each `requires_simulation`
+  figure, and a numeric `[min, max]` for every contract key.
+- **F10 runs batch only (G58).** `wrap-tool` inserts `-b` for `f10`, so no GUI windows open.
+- Architecture ripple budget keeps the PFD reset-pulse floor (G57); per-block sub-budgets are
+  re-allocated within the spec before escalating (G61); pipeline child prompts repeat the
+  environment and PATH (G63).
+
 - **Evidence-backed sign-off.** A `*_signoff` stage recorded with `--decision proceed` (all but
   `architecture_signoff`) needs `--evidence <summary_json>` from `wrap-tool`. `stage-done`
   re-parses each run's raw log and refuses a run that did not PASS, a missing log, a farm job
