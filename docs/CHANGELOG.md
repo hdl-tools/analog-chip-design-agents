@@ -38,6 +38,21 @@
   `chip_drc_violations`, `chip_erc_violations` and `chip_antenna_violations` = 0 and
   `chip_density_pass`, recorded in `ams_integration.chip_pv`, with fix routing by cause.
 
+### Added (power-up flow)
+
+- **`power_up` stage** in circuit-simulation, between `corner_analysis` and `monte_carlo`. It
+  covers blocks with a self-biased reference, a regulator, an oscillator/PLL, a POR or brown-out
+  detector, more than one supply, or `constraints.power_up` set. Every run starts from 0 V,
+  never a DC operating point, at every corner × supply ramp (SPEC ramps, else 1 µs and 10 ms) ×
+  allowed supply sequence. It checks start-up out of the zero-current state, start-up time and
+  inrush, POR thresholds, hysteresis and delay (including the slow ramp and a partial power
+  cycle), brown-out trip and filter, back-powering and abs-max. Results are one `sim.power_up[]`
+  row each, and they gate `sim_signoff`.
+- Post-layout re-runs it on the extracted netlist (`post_layout.power_up[]`). ams-integration
+  checks chip power-up sequencing (reset order, isolation, no back-powering, brown-out recovery;
+  `power_up_pass`). analog-architecture captures `constraints.power_up`, which the schema (both
+  copies) now describes. A POR or brown-out block with no thresholds is a `spec_gap`.
+
 ### Fixed (sign-off)
 
 - **Spec limits are the user's (G62).** `stage-done` freezes `constraints` at `spec_capture`

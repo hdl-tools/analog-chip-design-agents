@@ -101,6 +101,7 @@ existing entry.
 
 ## Sign-off Criteria (all required)
 - Top-level LVS clean (`top_lvs_errors` = 0); chip-level AMS sim passes (`ams_sim_pass`)
+- Chip power-up passes every allowed supply sequence and ramp from 0 V (`power_up_pass`)
 - Full-chip DRC clean (`chip_drc_violations` = 0) and ERC clean (`chip_erc_violations` = 0,
   `chip_antenna_violations` = 0), unwaived, from the PDK's chip deck with executed-rulecheck counts
 - Chip density in window after fill (`chip_density_pass`), every block `waived_to_chip_fill` closed
@@ -209,6 +210,7 @@ Domain fields to merge:
     "power_intent_pass": false,
     "esd_ring_complete": false,
     "island_isolation_pass": false,
+    "power_up_pass": false,
     "chip_pv": {
       "deck": null,
       "chip_drc_violations": null,

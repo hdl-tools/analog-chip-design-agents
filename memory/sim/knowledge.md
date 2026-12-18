@@ -12,6 +12,9 @@ Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
 | `.measure` returns `failed`/0 | Trigger/target conditions never met — widen the measurement window or fix the stimulus before declaring a spec fail |
 | Spec passes nominal, fails SS/125C/Vmin | Real spec_violation — open a fix_request to circuit-design (re-compensate/re-bias), do not loosen the testbench |
 | Monte-Carlo yield short | Yield failure — open a fix_request; centring/area changes belong in circuit-design |
+| Reference "starts" in every run | The run began from `.op`, which finds the intended state; re-run `power_up` from 0 V with `uic` |
+| POR passes the fast ramp, chatters or never releases on the slow ramp | Real start-up failure (comparator offset / hysteresis); fix_request → circuit-design |
+| POR fine from 0 V, stuck after a dip to an intermediate voltage | Timing node not discharged; test the partial power cycle every time |
 
 ## Successful Solver Flags (ngspice / Xyce)
 

@@ -130,3 +130,26 @@ def test_bad_corner_or_yield_rejected(key, bad):
     state = _state()
     state["constraints"][key] = bad
     assert list(_validator().iter_errors(state))
+
+
+def test_power_up_constraints_validate():
+    state = _state()
+    state["constraints"]["power_up"] = {
+        "supplies": [{"name": "avdd", "ramp_s": [1e-6, 1e-2]}, {"name": "dvdd", "ramp_s": [None, None]}],
+        "sequences": [["avdd", "dvdd"], ["dvdd", "avdd"]],
+        "startup_time_max_s": 5e-5, "inrush_max_a": None,
+        "por": {"vth_rise_v": 1.5, "vth_fall_v": 1.4}, "brownout": {"vth_v": 1.45, "filter_s": 1e-6},
+    }
+    errs = list(_validator().iter_errors(state))
+    assert not errs, [e.message for e in errs]
+
+
+@pytest.mark.parametrize("bad", [
+    {"supplies": [{"ramp_s": [1e-6, 1e-2]}]},          # supply without a name
+    {"supplies": [{"name": "avdd", "ramp_s": [1e-6]}]},  # ramp is a [min, max] pair
+    {"sequences": [[]]},                                 # empty order
+])
+def test_bad_power_up_rejected(bad):
+    state = _state()
+    state["constraints"]["power_up"] = bad
+    assert list(_validator().iter_errors(state))

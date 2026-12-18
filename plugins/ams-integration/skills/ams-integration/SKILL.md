@@ -159,7 +159,15 @@ behavioral-modeling for a connect-module/RNM fault).
    spec maps to a pass/fail assertion/scoreboard, never a waveform eyeball.
 2. Synchronise the analog and digital time domains (no time drift) and confirm inter-block
    handshakes behave correctly with the connect rules in place.
-3. Root-cause any failure: a top-LVS/connectivity fault → `fix_request` to custom-layout
+3. Chip power-up: run the chip's power-up and power-down sequences from 0 V (`uic`, never from a
+   DC operating point) in every order `constraints.power_up.sequences` allows (default: every
+   order for up to 3 supplies, each supply first and last for more), at the SPEC's ramps (default
+   1 µs and 10 ms). Assert that the POR releases resets in the specified order and only once,
+   that digital state is defined after reset, that isolation holds while a domain is off, that no
+   domain is back-powered through IO, ESD or wells, and that brown-out recovery re-runs the reset
+   sequence. Block-level start-up was signed off in circuit-simulation `power_up`; this checks
+   the chip as assembled.
+4. Root-cause any failure: a top-LVS/connectivity fault → `fix_request` to custom-layout
    (`connectivity`); a block functional/spec miss exposed at the top → `fix_request` to
    circuit-design (`functional`/`spec_violation`); an RNM/connect-module divergence → `fix_request`
    to behavioral-modeling (`functional`). A testbench/connect-rule error loops back locally.
@@ -167,6 +175,8 @@ behavioral-modeling for a connect-module/RNM fault).
 ### QoR Metrics to Evaluate
 - Chip-level AMS sim runs to completion with no analog/digital time drift (`ams_sim_pass`)
 - All top-level functional assertions pass; inter-block handshakes correct
+- Chip power-up passes every allowed sequence and ramp (`power_up_pass`): resets released in
+  order, isolation held, no back-powering
 - Failures root-caused to a domain (layout/circuit/model) vs the top testbench
 
 ### Common Issues & Fixes
@@ -257,6 +267,7 @@ behavioral-modeling for a connect-module/RNM fault).
 | Full-chip ERC | `chip_erc_violations` = 0 and `chip_antenna_violations` = 0 unwaived |
 | Chip density | `chip_density_pass`; every block `waived_to_chip_fill` in window after fill |
 | Chip-level AMS sim | passes, time-synchronised, all assertions exercised (`ams_sim_pass`) |
+| Chip power-up | every allowed supply sequence and ramp passes (`power_up_pass`) |
 | Connect modules | 100% explicit, 0 implicit insertions (`connect_rule_errors` = 0) |
 | Power intent | consistent (`power_intent_pass`) |
 | IO/ESD ring | complete (`esd_ring_complete`) |

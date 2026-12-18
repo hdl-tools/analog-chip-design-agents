@@ -85,7 +85,8 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 2. Collect the worst-case per spec and the limiting corner, exactly as circuit-simulation does pre-layout.
 3. Use tight solver tolerances; the added parasitics can change convergence — re-tune options, not specs.
 4. Closed-loop blocks (`constraints.closed_loop` set): run the closed-loop lock transient on the extracted netlist for **every** N in `closed_loop.n_values` × every sign-off corner (the testbench divider must support every N; none may be skipped), measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`, measure PM on the extracted netlist with one of the circuit-simulation methods (`loop_gain_ac`, `pss_pac` or `step_fit`, see that skill), and write one `post_layout.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`. A loop model fed with post-layout Kvco/Icp is `analytic`: record it only as a cross-check; `stage-done` refuses `tapeout_signoff` while a `requires_simulation` figure is null or `analytic`.
-5. Submit the corner × N matrix as one batch (job array or the simulator's batch tool) per the agent's Compute rules, not one hand-written submit per point.
+5. Power-up (when circuit-simulation ran `power_up`): re-run it on the extracted netlist from 0 V, following [circuit-simulation §power_up](../../../simulation/skills/circuit-simulation/SKILL.md), at the corners and ramps where pre-layout margin was smallest and at the slow ramp at every corner. Added capacitance and leakage can stall a start-up path or shift a POR threshold. Write one `post_layout.power_up[]` row per (corner, ramp, sequence) in the same format as `sim.power_up[]`.
+6. Submit the corner × N matrix as one batch (job array or the simulator's batch tool) per the agent's Compute rules, not one hand-written submit per point.
 
 ### QoR Metrics to Evaluate
 - All specs measured at every corner on the extracted netlist
@@ -159,6 +160,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 | Stability | `worst_pm_deg` ≥ `specs.phase_margin_deg` with margin |
 | Yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst post-layout corner, ≥ `mc_samples` samples per corner |
 | Closed loop | (when `constraints.closed_loop` set) every (corner, N) row of `post_layout.closed_loop` has `pass: true` |
+| Power-up | (when `sim.power_up` has rows) every `post_layout.power_up` row has `pass: true` |
 | Required sign-offs | every stage in `pipeline_config.required_signoffs` (default: the full analog flow) has a current `proceed` with evidence; `stage-done` refuses `tapeout_signoff` otherwise |
 | Tape-out checkpoint | `tapeout_signoff` checkpoint approved (human) |
 
