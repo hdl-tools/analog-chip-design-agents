@@ -105,6 +105,9 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
 - Converter (when `constraints.converter` is set): INL/DNL and SNR/SNDR/ENOB/SFDR/THD re-measured on
   the extracted netlist, in `post_layout.converter`, within `constraints.converter`; `stage-done`
   refuses `tapeout_signoff` otherwise
+- Tape-out gate: every stage in `pipeline_config.required_signoffs` (default: the full analog flow,
+  see the pipeline-orchestration skill) has a current `proceed` with evidence; `stage-done` refuses
+  `tapeout_signoff` otherwise. Escalate a missing one; never record it yourself
 - `tapeout_signoff` checkpoint approved (human gate)
 
 ## Opening a fix_request

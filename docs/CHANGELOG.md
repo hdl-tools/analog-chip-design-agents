@@ -16,6 +16,28 @@
 - The SPEC wins key by key; `spec_capture` tags `constraints.corners` / `yield` with
   `source: spec | default | mixed`. The schema (both copies) describes the new keys.
 
+### Added (tape-out gate)
+
+- **`pipeline_config.required_signoffs[]`.** `stage-done` refuses `tapeout_signoff --decision
+  proceed` unless the latest history entry of every listed stage is a `proceed`, with evidence
+  where the stage needs it. A later `escalate` re-opens a stage. When the key is absent, tape-out
+  uses the full analog flow (`architecture_signoff`, `design_review`, `sim_signoff`,
+  `layout_check`, `pv_signoff`, `pex_signoff`, `reliability_signoff`). `pipeline_complete`
+  applies the same check, including `tapeout_signoff`, when the list is set. The pipeline writes
+  the list at intake; shortening it needs the user's approval.
+
+### Added (chip-level DRC/ERC)
+
+- **`chip_drc_erc` stage** in ams-integration, between `power_intent_check` and
+  `integration_signoff`. It runs full-chip DRC (block boundaries, top routing, IO and seal ring,
+  chip fill) and full-chip ERC across power domains (floating wells, wrong well/substrate ties,
+  cross-domain gates without level shifter or isolation, thin-oxide overvoltage, ESD discharge
+  paths, supply shorts) with the PDK's chip deck. It also closes every block's
+  `waived_to_chip_fill` density waiver.
+- **Physical-verification §Chip scope** holds those rules. Integration sign-off now needs
+  `chip_drc_violations`, `chip_erc_violations` and `chip_antenna_violations` = 0 and
+  `chip_density_pass`, recorded in `ams_integration.chip_pv`, with fix routing by cause.
+
 ### Added (ADC/DAC flow)
 
 - **`converter_characterization` stage** in circuit-simulation (ADC/DAC blocks,

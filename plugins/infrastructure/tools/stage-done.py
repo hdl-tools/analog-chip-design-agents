@@ -32,6 +32,10 @@ in each post_layout.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
 pending_approval is null (service it, or escalate).
+Tape-out gate: tapeout_signoff proceed needs every stage in pipeline_config.required_signoffs
+(default DEFAULT_REQUIRED_SIGNOFFS when the key is absent) signed off: the latest history entry for
+that stage is a proceed, with evidence where the stage needs it. pipeline_complete applies the
+same check, including tapeout_signoff itself, when required_signoffs is set.
 Converters: when constraints.converter is set, sim_signoff (sim.converter) and tapeout_signoff
 (post_layout.converter) need numeric static inl_lsb / dnl_lsb, at least one dynamic row, every
 row pass: true, and every reported value inside the constraints.converter limits.
@@ -65,6 +69,11 @@ CONVERTER_STATIC = {"inl_lsb_max": ("inl_lsb", "max"), "dnl_lsb_max": ("dnl_lsb"
 CONVERTER_DYNAMIC = {"enob_min": ("enob", "min"), "sndr_db_min": ("sndr_db", "min"),
                      "snr_db_min": ("snr_db", "min"), "sfdr_dbc_min": ("sfdr_dbc", "min"),
                      "thd_db_max": ("thd_db", "max")}
+# The tape-out gate's list when pipeline_config.required_signoffs is absent: the full analog
+# flow. A run that skips a domain says so by setting the list; tape-out is never ungated.
+DEFAULT_REQUIRED_SIGNOFFS = ("architecture_signoff", "design_review", "sim_signoff", "layout_check",
+                             "pv_signoff", "pex_signoff", "reliability_signoff", "tapeout_signoff")
+TAPEOUT = "tapeout_signoff"
 
 
 def _load(name, path):
@@ -147,6 +156,35 @@ def out_of_contract(contract, metrics):
     return bad
 
 
+def required_signoffs(state, stage):
+    """Tape-out gate: the stages in pipeline_config.required_signoffs not yet signed off."""
+    if stage != TAPEOUT and stage not in PIPELINE_EXIT:
+        return []
+    req = get(state, "pipeline_config.required_signoffs")
+    if req is None:
+        if stage != TAPEOUT:
+            return []
+        req = DEFAULT_REQUIRED_SIGNOFFS
+    elif not (isinstance(req, list) and req and all(isinstance(s, str) and s for s in req)):
+        return ["pipeline_config.required_signoffs must be a non-empty list of stage names"]
+    hist = [h for h in state.get("history") or [] if isinstance(h, dict)]
+    bad = []
+    for s in dict.fromkeys(req):
+        if s == stage:
+            continue
+        entries = [h for h in hist if h.get("stage") == s]
+        if not entries:
+            bad.append(f"required sign-off {s} not recorded: run it (or remove it from "
+                       "pipeline_config.required_signoffs with the user's approval) before " + stage)
+        elif entries[-1].get("decision") != "proceed":
+            bad.append(f"required sign-off {s}: latest entry is {entries[-1].get('decision')!r}, "
+                       f"not proceed: re-run it before {stage}")
+        elif needs_evidence(s, "proceed") and not entries[-1].get("evidence"):
+            bad.append(f"required sign-off {s} has no evidence recorded: re-record it with "
+                       "stage-done --evidence")
+    return bad
+
+
 def _limit_bad(where, field, value, limit, kind):
     if not num(limit):
         return None
@@ -204,9 +242,11 @@ def gate(state, stage, decision, metrics=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
-    conv = converter_gate(state, stage)
-    if conv:
-        return conv
+    return (converter_gate(state, stage) + _gate(state, stage, metrics)
+            + required_signoffs(state, stage))
+
+
+def _gate(state, stage, metrics):
     hist = state.get("history") or []
     if not isinstance(hist, list):
         return ["history must be a list"]
