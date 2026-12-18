@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed (README)
+
+- **Diagrams and infographic in the README.** An at-a-glance infographic
+  (`docs/assets/at-a-glance-{light,dark}.svg`, picked by colour scheme) and Mermaid
+  diagrams of the pipeline with its fix_request loop-backs, the install flow, how a plugin
+  works, the `stage-done` sign-off gate, the fix_request lifecycle and the memory flow.
+
 ## [1.2.0] — 2026-12-18 — independent review: sign-off gates, tooling, installers, docs
 
 ### Changed (version)

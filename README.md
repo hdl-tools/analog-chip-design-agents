@@ -10,6 +10,66 @@ This marketplace mirrors the architecture of
 [`digital-chip-design-agents`](https://github.com/hdl-tools/digital-chip-design-agents),
 re-targeted to the analog/mixed-signal + RF flow.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/at-a-glance-dark.svg">
+  <img alt="At a glance: 16 plugins (14 design domains plus infrastructure and meta), 16 orchestrator agents, 8 tape-out sign-offs, 5 PDKs, 6 AI assistants, 181 tests" src="docs/assets/at-a-glance-light.svg" width="100%">
+</picture>
+
+---
+
+## The Pipeline
+
+Each box is one plugin. Solid arrows are the forward flow; dashed arrows are the
+`fix_request` loop-backs that the `meta` orchestrator drives, capped at 3 iterations per
+class before it escalates to you.
+
+```mermaid
+flowchart TD
+    SPEC([System / product spec]) --> ARCH
+
+    subgraph FRONT["Front end"]
+        ARCH["1 · Analog architecture<br/><sub>budgets, block specs, corners</sub>"]
+        MOD["2 · Behavioral / AMS modeling<br/><sub>Verilog-A/AMS, RNM, OSDI</sub>"]
+        CKT["3 · Circuit design<br/><sub>topology, sizing, schematic</sub>"]
+        SIM["4 · Circuit simulation<br/><sub>corners, Monte Carlo, power-up</sub>"]
+        AMSV["5 · AMS verification<br/><sub>analog ↔ digital co-sim</sub>"]
+    end
+
+    subgraph BACK["Back end"]
+        LAY["6 · Custom layout<br/><sub>matched, shielded</sub>"]
+        PV["7 · Physical verification<br/><sub>DRC, LVS, antenna, density</sub>"]
+        PEX["8 · Parasitic extraction<br/><sub>one netlist per RC corner</sub>"]
+        POST["9 · Post-layout sign-off<br/><sub>post-PEX corners + MC</sub>"]
+    end
+
+    subgraph SIGN["Sign-off deliverables"]
+        REL["10 · Reliability<br/><sub>EM, IR, ESD, latch-up, aging</sub>"]
+        CHAR["11 · Characterization<br/><sub>Liberty, models</sub>"]
+    end
+
+    subgraph RFT["RF / mmWave tier"]
+        RF["12 · RF design<br/><sub>S-param, HB, Pnoise, load-pull</sub>"]
+        EM["13 · EM modeling<br/><sub>inductors, lines, antennas</sub>"]
+    end
+
+    ARCH --> MOD --> CKT --> SIM --> AMSV --> LAY --> PV --> PEX --> POST
+    POST --> REL & CHAR
+    ARCH --> RF --> EM
+    REL & CHAR & EM --> INT["14 · Mixed-signal integration<br/><sub>chip AMS sim, chip DRC/ERC</sub>"]
+    INT --> TO([Tape-out])
+
+    SIM -. "spec miss" .-> CKT
+    POST -. "parasitic loss" .-> LAY
+    POST -. "spec miss" .-> CKT
+    PV -. "DRC / LVS" .-> LAY
+    REL -. "EM / IR" .-> LAY
+    RF -. "RF spec miss" .-> CKT
+    AMSV -. "co-sim mismatch" .-> MOD
+
+    META{{"meta · pipeline orchestrator<br/><sub>owns every fix_request loop</sub>"}}
+    INFRA{{"infrastructure<br/><sub>tool detection, wrappers, MCP, memory</sub>"}}
+```
+
 ---
 
 ## Available Plugins
@@ -42,8 +102,80 @@ npx analog-chip-design-agents     # auto-detect your AI agents + install (add --
 bash install.sh                   # clone-and-run alternative (macOS / Linux / Git Bash)
 ```
 
+```mermaid
+flowchart LR
+    A["npx analog-chip-design-agents<br/>or bash install.sh"] --> B{"Detect AI<br/>assistants"}
+    B --> C["Claude Code<br/><sub>marketplace plugins</sub>"]
+    B --> D["Copilot · Gemini · OpenCode<br/>Codex · ChipAgents<br/><sub>generated native config</sub>"]
+    A --> E["Seed memory<br/><sub>copied to the central &lt;MEM&gt; root</sub>"]
+```
+
 Selective install, Windows/PowerShell, other assistants (Copilot / Gemini / OpenCode / Codex / ChipAgents),
 and QoR-trend tracking are all covered in **[docs/installation.md](docs/installation.md)**.
+
+---
+
+## How It Works
+
+Every plugin pairs a **skill** (domain rules, QoR metrics, tool coverage) with an
+**orchestrator agent** that runs its stages in order. Each stage ends with a call to
+`stage-done`, which checks the evidence and records the result in the shared
+`design_state.json` and in memory.
+
+```mermaid
+flowchart LR
+    U([You]) --> O["Orchestrator agent<br/><sub>sequences stages,<br/>applies loop-backs</sub>"]
+    S["SKILL.md<br/><sub>stage rules, QoR,<br/>tool coverage</sub>"] -. read first .-> O
+    K["knowledge.md<br/><sub>distilled lessons</sub>"] -. read at start .-> O
+    O --> W["wrap-tool<br/><sub>ngspice, Xyce, Magic,<br/>KLayout, Spectre, Calibre…</sub>"]
+    W --> L[("Tool logs")]
+    O --> G["stage-done<br/><sub>sign-off gate</sub>"]
+    L --> G
+    G --> DS[("design_state.json<br/><sub>shared across all 16 orchestrators</sub>")]
+    G --> X[("experiences.jsonl<br/><sub>per-run records</sub>")]
+    X -. analog-memory-keeper .-> K
+```
+
+### Sign-off gate
+
+`stage-done` refuses a sign-off (exit code 3) unless the evidence holds. The orchestrator
+cannot simply declare success: the tool logs are re-parsed, and the latest run must agree
+with the metrics it reports.
+
+```mermaid
+flowchart LR
+    R["stage-done &lt;stage&gt; proceed"] --> E{"Tool logs re-parsed<br/>and unchanged?"}
+    E -- no --> X["Refused · exit 3"]
+    E -- yes --> M{"Specs met at every corner<br/>and Monte Carlo ≥ 3σ?"}
+    M -- no --> X
+    M -- yes --> P{"Power-up, converter and<br/>closed-loop rows pass?"}
+    P -- no --> X
+    P -- yes --> C{"Chip DRC / ERC / antenna = 0?<br/><sub>integration_signoff</sub>"}
+    C -- no --> X
+    C -- yes --> Q{"All required sign-offs done?<br/><sub>tapeout_signoff</sub>"}
+    Q -- no --> X
+    Q -- yes --> OK["Signed off · recorded"]
+```
+
+### Fix-request loop
+
+When a stage misses spec, it does not patch upstream work itself. It files a
+`fix_request`, and the `meta` orchestrator routes it to the owning domain, re-runs the
+failed sign-off, and stops at the iteration cap. A re-run that still fails opens a new
+entry; once 3 cycles of the same class are used up, the loop stops and asks you to relax the
+spec, raise the cap or accept the current result.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> open: stage misses spec
+    open --> claimed: servicer picks it up
+    claimed --> fixed: change made
+    claimed --> abandoned: cannot fix
+    fixed --> verified: failed sign-off re-run passes
+    verified --> [*]: archived
+    abandoned --> [*]: archived
+```
 
 ---
 
@@ -74,6 +206,19 @@ central, machine-level root `<MEM>` (default
   PDK/device quirks) read by every orchestrator at session start.
 - **`<MEM>/<domain>/experiences.jsonl`** — run records upserted per stage by `stage-done`
   as each run progresses to sign-off or escalation.
+
+```mermaid
+flowchart LR
+    SEED["repo memory/<br/><sub>seed</sub>"] -- installer --> MEMK
+    subgraph MEM["&lt;MEM&gt;/&lt;domain&gt;/ · shared by every working directory"]
+        MEMK["knowledge.md<br/><sub>distilled lessons</sub>"]
+        MEMX["experiences.jsonl<br/><sub>run records</sub>"]
+    end
+    MEMK -- read at session start --> ORCH["Domain orchestrator"]
+    ORCH -- stage-done upserts --> MEMX
+    MEMX -- analog-memory-keeper --> MEMK
+    MEMX -- qor_trends.py --> QOR["QoR trends"]
+```
 
 Distil accumulated records back into `knowledge.md` with the `analog-memory-keeper` skill, and track
 QoR metrics across runs with `tools/qor_trends.py`. See
