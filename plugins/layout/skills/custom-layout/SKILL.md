@@ -6,7 +6,7 @@ description: >
   schematic into a GDS layout, or servicing a fix_request that repairs the layout after a
   DRC/LVS or parasitic-degradation failure.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

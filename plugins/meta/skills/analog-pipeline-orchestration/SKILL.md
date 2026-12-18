@@ -6,7 +6,7 @@ description: >
   design_state.json constraints schema, failure classification, and approval
   checkpoints. Use when driving the closed-loop spec↔circuit↔layout feedback cycle.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

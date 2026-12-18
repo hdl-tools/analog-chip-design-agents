@@ -1,13 +1,13 @@
 {
   "name": "analog-design-infrastructure",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Analog/RF tool detection, JSON output wrappers, MCP config, and memory distillation",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/analog-infrastructure",

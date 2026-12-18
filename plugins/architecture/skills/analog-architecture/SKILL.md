@@ -6,7 +6,7 @@ description: >
   begins. Use when planning a receiver front-end, data-converter front-end, sensor AFE,
   PLL/clock, or PMIC from a system spec down to a per-block specification contract.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---

@@ -6,7 +6,7 @@ description: >
   building the PEX netlist for post-layout sign-off, or estimating parasitic degradation
   (advisory) for post-layout sign-off.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---
