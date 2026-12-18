@@ -39,6 +39,12 @@ same check, including tapeout_signoff itself, when required_signoffs is set.
 Converters: when constraints.converter is set, sim_signoff (sim.converter) and tapeout_signoff
 (post_layout.converter) need numeric static inl_lsb / dnl_lsb, at least one dynamic row, every
 row pass: true, and every reported value inside the constraints.converter limits.
+Power-up: sim_signoff needs sim.power_up rows when constraints.power_up is set, and
+tapeout_signoff needs post_layout.power_up rows when sim.power_up has any; every row must have
+started: true, pass: true, no back_power, and start-up time / inrush within constraints.power_up.
+Chip PV: integration_signoff needs ams_integration.chip_pv with chip_drc_violations,
+chip_erc_violations and chip_antenna_violations = 0 and chip_density_pass true, and
+ams_integration.power_up_pass true when constraints.power_up is set.
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 Exit codes: 0 recorded; 2 usage error; 3 refused (stale file, unmet gate, bad input or state).
 """
@@ -238,12 +244,85 @@ def converter_gate(state, stage):
     return [b for b in bad if b]
 
 
+# Power-up rows each sign-off reads; the condition that makes them required.
+POWER_UP_ROWS = {"sim_signoff": "sim.power_up", "tapeout_signoff": "post_layout.power_up"}
+# constraints.power_up limit -> row field (both maxima).
+POWER_UP_LIMITS = {"startup_time_max_s": "startup_time_s", "inrush_max_a": "inrush_peak_a"}
+CHIP_PV_ZERO = ("chip_drc_violations", "chip_erc_violations", "chip_antenna_violations")
+
+
+def power_up_gate(state, stage):
+    """Start-up / sequencing / POR rows: required where the flow says so, and all passing."""
+    if stage not in POWER_UP_ROWS:
+        return []
+    where = POWER_UP_ROWS[stage]
+    rows = get(state, where)
+    spec = get(state, "constraints.power_up")
+    if rows is not None and not isinstance(rows, list):
+        return [f"{where} must be a list of rows (one per corner, ramp, sequence)"]
+    if stage == "sim_signoff":
+        required = spec is not None
+        why = "constraints.power_up is set"
+    else:
+        required = bool(get(state, "sim.power_up"))
+        why = "sim.power_up has rows (re-run power_up on the extracted netlist)"
+    if not rows:
+        return [f"{where} rows missing: {why}"] if required else []
+    limits = spec if isinstance(spec, dict) else {}
+    bad = []
+    for i, r in enumerate(rows):
+        tag = f"{where} row {i}"
+        if not isinstance(r, dict):
+            bad.append(f"{tag} malformed")
+            continue
+        tag += f" ({r.get('corner')}, ramp {r.get('ramp_s')}, {r.get('sequence')})"
+        if r.get("started") is not True:
+            bad.append(f"{tag}: block did not start (started is {r.get('started')!r})")
+        if r.get("pass") is not True:
+            bad.append(f"{tag} does not pass")
+        if r.get("back_power"):
+            bad.append(f"{tag}: back-powering reported ({r.get('back_power')!r})")
+        for lim, f in POWER_UP_LIMITS.items():
+            if num(limits.get(lim)):
+                v = r.get(f)
+                if not num(v):
+                    bad.append(f"{tag}: {f} not reported as a number")
+                elif v > limits[lim]:
+                    bad.append(f"{tag}: {f} {v:g} > limit {limits[lim]:g}")
+    return bad
+
+
+def chip_pv_gate(state, stage):
+    """Integration sign-off: full-chip DRC/ERC clean, density closed, chip power-up passing."""
+    if stage != "integration_signoff":
+        return []
+    pv = get(state, "ams_integration.chip_pv")
+    if not isinstance(pv, dict):
+        return ["ams_integration.chip_pv missing: run chip_drc_erc (full-chip DRC/ERC) before "
+                "integration_signoff"]
+    bad = []
+    for k in CHIP_PV_ZERO:
+        v = pv.get(k)
+        if not num(v):
+            bad.append(f"ams_integration.chip_pv.{k} not reported as a number")
+        elif v != 0:
+            bad.append(f"ams_integration.chip_pv.{k} is {v:g}: must be 0 (unwaived)")
+    if pv.get("chip_density_pass") is not True:
+        bad.append(f"ams_integration.chip_pv.chip_density_pass is {pv.get('chip_density_pass')!r}: "
+                   "close every waived_to_chip_fill block on the filled chip")
+    if get(state, "constraints.power_up") is not None and \
+            get(state, "ams_integration.power_up_pass") is not True:
+        bad.append("ams_integration.power_up_pass is not true: chip power-up sequencing must pass "
+                   "(constraints.power_up is set)")
+    return bad
+
+
 def gate(state, stage, decision, metrics=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
-    return (converter_gate(state, stage) + _gate(state, stage, metrics)
-            + required_signoffs(state, stage))
+    return (converter_gate(state, stage) + power_up_gate(state, stage) + chip_pv_gate(state, stage)
+            + _gate(state, stage, metrics) + required_signoffs(state, stage))
 
 
 def _gate(state, stage, metrics):

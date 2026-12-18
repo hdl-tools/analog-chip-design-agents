@@ -265,9 +265,9 @@ behavioral-modeling for a connect-module/RNM fault).
 | Top-level LVS | clean — devices + nets matched (`top_lvs_errors` = 0) |
 | Full-chip DRC | `chip_drc_violations` = 0 unwaived, executed-rulecheck counts recorded |
 | Full-chip ERC | `chip_erc_violations` = 0 and `chip_antenna_violations` = 0 unwaived |
-| Chip density | `chip_density_pass`; every block `waived_to_chip_fill` in window after fill |
+| Chip density | `chip_density_pass`; every block `waived_to_chip_fill` in window after fill (`stage-done` gate, with the three chip violation counts = 0) |
 | Chip-level AMS sim | passes, time-synchronised, all assertions exercised (`ams_sim_pass`) |
-| Chip power-up | every allowed supply sequence and ramp passes (`power_up_pass`) |
+| Chip power-up | every allowed supply sequence and ramp passes (`power_up_pass`; `stage-done` gate when `constraints.power_up` is set) |
 | Connect modules | 100% explicit, 0 implicit insertions (`connect_rule_errors` = 0) |
 | Power intent | consistent (`power_intent_pass`) |
 | IO/ESD ring | complete (`esd_ring_complete`) |

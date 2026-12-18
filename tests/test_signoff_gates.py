@@ -390,3 +390,85 @@ def test_converter_signoff_refused(tmp_path, converter, why):
 def test_no_converter_constraint_no_gate(tmp_path):
     res, out = _conv_signoff(tmp_path, None, spec=None)
     assert res.returncode == 0, out
+
+
+# ---- power-up rows and full-chip DRC/ERC --------------------------------------------------------
+
+def _pu_row(**kw):
+    row = {"corner": "ss_125", "ramp_s": 1e-2, "sequence": ["avdd", "dvdd"], "started": True,
+           "startup_time_s": 2e-5, "inrush_peak_a": 4e-3, "back_power": False, "pass": True}
+    return {**row, **kw}
+
+
+def _signoff(tmp_path, stage, state, agent="circuit-simulation-orchestrator"):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    st = {"format_version": "1.0", "pipeline_config": {"required_signoffs": [stage]}, **state}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", agent, "--stage", stage, "--decision", "proceed",
+            "--evidence", str(_evidence(tmp_path))]
+    return _stage_done(args, tmp_path, mem)
+
+
+PU_SPEC = {"startup_time_max_s": 5e-5, "inrush_max_a": 1e-2}
+
+
+def test_power_up_rows_pass(tmp_path):
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"power_up": PU_SPEC}, "sim": {"power_up": [_pu_row()]}})
+    assert res.returncode == 0, out
+
+
+def test_power_up_not_required_without_constraint_or_rows(tmp_path):
+    res, out = _signoff(tmp_path, "sim_signoff", {"sim": {"power_up": []}})
+    assert res.returncode == 0, out
+
+
+@pytest.mark.parametrize("rows,why", [
+    ([], "sim.power_up rows missing: constraints.power_up is set"),
+    ([_pu_row(started=False)], "block did not start"),
+    ([_pu_row(**{"pass": False})], "does not pass"),
+    ([_pu_row(back_power="dvdd via ESD")], "back-powering"),
+    ([_pu_row(startup_time_s=9e-5)], "startup_time_s 9e-05 > limit 5e-05"),
+    ([_pu_row(inrush_peak_a=None)], "inrush_peak_a not reported"),
+])
+def test_power_up_rows_refused(tmp_path, rows, why):
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"power_up": PU_SPEC}, "sim": {"power_up": rows}})
+    assert res.returncode == 3 and any(why in u for u in out["unmet_signoff"]), out
+
+
+def test_tapeout_needs_post_layout_power_up_when_sim_had_rows(tmp_path):
+    st = {"sim": {"power_up": [_pu_row()]}, "post_layout": {"power_up": []}}
+    res, out = _signoff(tmp_path, "tapeout_signoff", st, agent="post-layout-signoff-orchestrator")
+    assert res.returncode == 3 and "post_layout.power_up rows missing" in out["unmet_signoff"][0], out
+    st["post_layout"]["power_up"] = [_pu_row()]
+    res, out = _signoff(tmp_path, "tapeout_signoff", st, agent="post-layout-signoff-orchestrator")
+    assert res.returncode == 0, out
+
+
+CLEAN_CHIP_PV = {"chip_drc_violations": 0, "chip_erc_violations": 0, "chip_antenna_violations": 0,
+                 "chip_density_pass": True}
+
+
+def _integration(tmp_path, ams, constraints=None):
+    st = {"ams_integration": ams, "constraints": constraints or {}}
+    return _signoff(tmp_path, "integration_signoff", st, agent="ams-integration-orchestrator")
+
+
+def test_integration_signoff_passes_with_clean_chip_pv(tmp_path):
+    res, out = _integration(tmp_path, {"chip_pv": CLEAN_CHIP_PV})
+    assert res.returncode == 0, out
+
+
+@pytest.mark.parametrize("ams,constraints,why", [
+    ({}, None, "chip_pv missing: run chip_drc_erc"),
+    ({"chip_pv": {**CLEAN_CHIP_PV, "chip_drc_violations": 3}}, None, "chip_drc_violations is 3"),
+    ({"chip_pv": {**CLEAN_CHIP_PV, "chip_erc_violations": None}}, None, "chip_erc_violations not reported"),
+    ({"chip_pv": {**CLEAN_CHIP_PV, "chip_antenna_violations": 1}}, None, "chip_antenna_violations is 1"),
+    ({"chip_pv": {**CLEAN_CHIP_PV, "chip_density_pass": False}}, None, "chip_density_pass"),
+    ({"chip_pv": CLEAN_CHIP_PV, "power_up_pass": False}, {"power_up": PU_SPEC}, "power_up_pass is not true"),
+])
+def test_integration_signoff_refused(tmp_path, ams, constraints, why):
+    res, out = _integration(tmp_path, ams, constraints)
+    assert res.returncode == 3 and any(why in u for u in out["unmet_signoff"]), out

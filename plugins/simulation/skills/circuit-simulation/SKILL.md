@@ -363,7 +363,7 @@ full scale / 2^`resolution_bits`.
 | Noise | within spec |
 | Closed loop (when `constraints.closed_loop` set) | every (corner, N) in `sim.closed_loop` passes lock time, ripple, PM, power |
 | Converter (when `constraints.converter` set) | `sim.converter` static INL/DNL within limits under Monte Carlo; every dynamic row passes SNR / SNDR / ENOB / SFDR / THD at every corner and f_in (`stage-done` gate) |
-| Power-up (blocks the `power_up` stage applies to) | every (corner, ramp, sequence) row in `sim.power_up` has `pass: true`; POR / brown-out thresholds within `constraints.power_up` |
+| Power-up (blocks the `power_up` stage applies to) | every (corner, ramp, sequence) row in `sim.power_up` has `pass: true`; POR / brown-out thresholds within `constraints.power_up` (`stage-done` gate) |
 | Parasitic margin | specs met with `constraints.parasitic_margin` applied |
 | Monte-Carlo yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst corner, ≥ `mc_samples` samples per corner |
 | Convergence | clean across all runs |

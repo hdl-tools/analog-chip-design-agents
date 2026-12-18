@@ -161,7 +161,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 | Stability | `worst_pm_deg` ≥ `specs.phase_margin_deg` with margin |
 | Yield | every gated spec passes mean ∓ `target_sigma`·σ at its worst post-layout corner, ≥ `mc_samples` samples per corner |
 | Closed loop | (when `constraints.closed_loop` set) every (corner, N) row of `post_layout.closed_loop` has `pass: true` |
-| Power-up | (when `sim.power_up` has rows) every `post_layout.power_up` row has `pass: true` |
+| Power-up | (when `sim.power_up` has rows) every `post_layout.power_up` row has `pass: true` (`stage-done` gate) |
 | Converter | (when `constraints.converter` set) `post_layout.converter` static and every dynamic row within `constraints.converter` (`stage-done` gate) |
 | Required sign-offs | every stage in `pipeline_config.required_signoffs` (default: the full analog flow) has a current `proceed` with evidence; `stage-done` refuses `tapeout_signoff` otherwise |
 | Tape-out checkpoint | `tapeout_signoff` checkpoint approved (human) |

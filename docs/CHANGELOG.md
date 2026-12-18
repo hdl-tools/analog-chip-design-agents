@@ -2,6 +2,18 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Added (power-up and chip DRC/ERC gates)
+
+- **`stage-done` power-up gate.** `sim_signoff` needs `sim.power_up` rows when
+  `constraints.power_up` is set. `tapeout_signoff` needs `post_layout.power_up` rows when
+  `sim.power_up` has any. Every row must have `started: true` and `pass: true`, report no
+  back-powering, and keep `startup_time_s` / `inrush_peak_a` within `startup_time_max_s` /
+  `inrush_max_a`.
+- **`stage-done` chip PV gate.** `integration_signoff` needs `ams_integration.chip_pv` with
+  `chip_drc_violations`, `chip_erc_violations` and `chip_antenna_violations` = 0 and
+  `chip_density_pass: true`. When `constraints.power_up` is set it also needs
+  `ams_integration.power_up_pass: true`. 16 tests pin both gates.
+
 ### Changed (default corners and Monte Carlo)
 
 - **Default sign-off corner set.** When the SPEC gives no corners, simulation and post-layout

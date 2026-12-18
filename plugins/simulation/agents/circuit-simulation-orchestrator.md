@@ -122,7 +122,9 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - Power-up (self-biased, regulator, oscillator/PLL, POR/brown-out, multi-supply blocks, or
   `constraints.power_up` set): from 0 V at every corner × ramp (SPEC ramps, else 1 µs and 10 ms) ×
   supply sequence, the block starts, POR/brown-out thresholds and delays are within spec, and no
-  sequence back-powers a domain or exceeds abs-max; one `sim.power_up[]` row each, all `pass: true`
+  sequence back-powers a domain or exceeds abs-max; one `sim.power_up[]` row each, all `pass: true`. `stage-done` refuses `sim_signoff` while
+  `constraints.power_up` is set and the rows are missing, or any row did not start, fails,
+  back-powers, or exceeds `startup_time_max_s` / `inrush_max_a`
 - Convergence clean across all runs
 
 ## Opening a fix_request
