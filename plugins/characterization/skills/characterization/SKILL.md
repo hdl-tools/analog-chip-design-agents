@@ -6,7 +6,7 @@ description: >
   SDC, CDL) for downstream integration. Use when
   building the abstract views a chip-level / digital flow consumes, or re-running after a setup
   fix. Loop-backs are stage-local (model_validation → char_setup); a fundamental model gap escalates.
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

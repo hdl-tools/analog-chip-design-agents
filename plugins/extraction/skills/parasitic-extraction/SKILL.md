@@ -5,7 +5,7 @@ description: >
   netlist for sign-off simulation. Use when extracting parasitics from a physically-clean GDS,
   building the PEX netlist for post-layout sign-off, or estimating parasitic degradation
   (advisory) for post-layout sign-off.
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

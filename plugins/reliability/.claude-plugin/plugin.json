@@ -1,6 +1,6 @@
 {
   "name": "analog-design-reliability",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Electromigration, IR-drop, ESD, latch-up and aging (HCI/NBTI) analysis and sign-off",
   "author": {
     "name": "hdl-tools",

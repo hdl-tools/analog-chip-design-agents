@@ -5,7 +5,7 @@ description: >
   biasing, schematic capture, pre-layout ERC, and design review. Use when designing
   an op-amp, comparator, bandgap, LDO, bias generator, or any analog block from a
   block specification through to a sign-off-ready schematic and netlist.
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

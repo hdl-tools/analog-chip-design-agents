@@ -1,6 +1,6 @@
 {
   "name": "analog-chip-design-agents",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Full analog / mixed-signal + RF chip design pipeline — 16 Claude Code plugins across 14 domains plus infrastructure and a meta pipeline orchestrator, with closed-loop spec↔circuit↔layout feedback.",
   "type": "module",
   "bin": {

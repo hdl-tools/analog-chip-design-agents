@@ -7,7 +7,7 @@ process alive between calls so a netlist is loaded once and queried many times â
 corner sweeps, parameter alters, and ECO loops without per-query reload overhead.
 
 Usage:
-    python3 mcp-session-adapter.py --tool ngspice [--version 1.0.0]
+    python3 mcp-session-adapter.py --tool ngspice [--version 1.1.0]
 
 Environment:
     TOOL_TIMEOUT_S   Per-command timeout in seconds (default: 120)
@@ -182,7 +182,7 @@ def _dispatch(name, a):
 def main():
     parser = argparse.ArgumentParser(description="Stateful MCP adapter for an interactive ngspice session")
     parser.add_argument("--tool", default="ngspice")
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.1.0")
     args = parser.parse_args()
     print(f"[session] starting {args.tool} session MCP server", file=sys.stderr)
 

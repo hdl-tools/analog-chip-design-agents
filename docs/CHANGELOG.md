@@ -2,6 +2,12 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Changed (version)
+
+- **Version 1.1.0 everywhere.** `package.json`, the marketplace metadata, all 16 plugin
+  manifests and skill front matter, the plugin and skill templates, the MCP adapters' default
+  `serverInfo` version and the bug-report placeholder now say 1.1.0, matching the `v1.1.0` tag.
+
 ### Added (power-up and chip DRC/ERC gates)
 
 - **`stage-done` power-up gate.** `sim_signoff` needs `sim.power_up` rows when

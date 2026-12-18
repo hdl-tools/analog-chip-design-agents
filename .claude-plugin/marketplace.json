@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Analog / mixed-signal + RF chip design pipeline \u2014 16 plugins across 14 domains plus infrastructure and a meta pipeline orchestrator. Every domain has a skill and an orchestrator agent; see docs/PLAN.md.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "plugins": [
     {

@@ -3,7 +3,7 @@ name: <skill-folder-name>
 description: >
   One-sentence description for Claude Code's skill discovery — what this skill
   enables and when Claude should load it.
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

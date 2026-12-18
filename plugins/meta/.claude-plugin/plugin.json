@@ -1,6 +1,6 @@
 {
   "name": "analog-design-meta",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Cross-domain pipeline orchestrator \u2014 design_state.json fix_request loop with iteration cap and checkpoints",
   "author": {
     "name": "hdl-tools",

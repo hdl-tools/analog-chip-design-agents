@@ -6,7 +6,7 @@ description: >
   power/signal routing and devices survive the rated current, voltage, and lifetime, or
   re-validating after a custom-layout / circuit-design fix_request was serviced. Opens
   fix_requests routed to custom-layout (EM/IR) or circuit-design (ESD).
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash

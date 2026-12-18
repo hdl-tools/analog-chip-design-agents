@@ -5,7 +5,7 @@ description: >
   Provides the fix_request protocol, iteration-cap logic, the authoritative
   design_state.json constraints schema, failure classification, and approval
   checkpoints. Use when driving the closed-loop spec↔circuit↔layout feedback cycle.
-version: 1.0.0
+version: 1.1.0
 author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
