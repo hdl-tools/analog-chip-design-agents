@@ -41,7 +41,8 @@ intake → detect_open_fix_requests → dispatch_circuit_design → dispatch_rev
 
 ## Sign-off Criteria (all required)
 - No `fix_requests[]` with `status` in {open, claimed, fixed}
-- All domain `signoff` flags required by the run are true
+- Tape-out gate: every stage in `pipeline_config.required_signoffs` has a current `proceed`
+  (latest entry) with evidence where needed; `stage-done` refuses `pipeline_complete` otherwise
 - All configured `pipeline_config.checkpoints` present in `approved_checkpoints[]`
 - `pending_approval == null`
 
@@ -140,7 +141,7 @@ Each child stage returns:
 
 ## Behaviour Rules
 1. Read the `analog-pipeline-orchestration` skill before executing each stage.
-2. At intake, halt on any non-null `pending_approval` with the type-specific message from the skill.
+2. At intake, halt on any non-null `pending_approval` with the type-specific message from the skill. When `pipeline_config.required_signoffs` is absent, write it from the domains this run includes (the skill lists the full-flow default and the optional domains); never shorten an existing list without the user's approval.
 3. Make retry/escalate decisions from the terminal `history[]` entry's structured fields (the decision table in the skill) — never re-derive intent from `reason` prose.
 4. Derive `retry_strategy` from `failure_class` via the skill's mapping; `failure_class: none` ⇒ `none`.
 5. Increment the class counter once per servicer↔revalidation cycle, at dispatch time (Dispatch step 0): `hygiene_iteration_count` for `fix_class: hygiene` (DRC/LVS/antenna/density/connectivity fixes with no spec impact), `cross_domain_iteration_count` for `performance` or absent `fix_class`. Escalate as soon as the class counter reaches its cap (`>=`). Hygiene fixes never consume the performance budget.

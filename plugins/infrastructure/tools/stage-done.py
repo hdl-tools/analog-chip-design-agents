@@ -32,6 +32,10 @@ in each post_layout.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
 pending_approval is null (service it, or escalate).
+Tape-out gate: tapeout_signoff proceed needs every stage in pipeline_config.required_signoffs
+(default DEFAULT_REQUIRED_SIGNOFFS when the key is absent) signed off: the latest history entry for
+that stage is a proceed, with evidence where the stage needs it. pipeline_complete applies the
+same check, including tapeout_signoff itself, when required_signoffs is set.
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 Exit codes: 0 recorded; 2 usage error; 3 refused (stale file, unmet gate, bad input or state).
 """
@@ -55,6 +59,11 @@ FINAL = ("design_review", "layout_check", "environment_validation") + PIPELINE_E
 # Sign-off stages whose closed-loop rows must hold simulated (not analytic) figures.
 CLOSED_LOOP_ROWS = {"sim_signoff": "sim.closed_loop", "tapeout_signoff": "post_layout.closed_loop"}
 NO_EVIDENCE = ("architecture_signoff",)  # budget sign-off: analytic by design
+# The tape-out gate's list when pipeline_config.required_signoffs is absent: the full analog
+# flow. A run that skips a domain says so by setting the list; tape-out is never ungated.
+DEFAULT_REQUIRED_SIGNOFFS = ("architecture_signoff", "design_review", "sim_signoff", "layout_check",
+                             "pv_signoff", "pex_signoff", "reliability_signoff", "tapeout_signoff")
+TAPEOUT = "tapeout_signoff"
 
 
 def _load(name, path):
@@ -137,10 +146,43 @@ def out_of_contract(contract, metrics):
     return bad
 
 
+def required_signoffs(state, stage):
+    """Tape-out gate: the stages in pipeline_config.required_signoffs not yet signed off."""
+    if stage != TAPEOUT and stage not in PIPELINE_EXIT:
+        return []
+    req = get(state, "pipeline_config.required_signoffs")
+    if req is None:
+        if stage != TAPEOUT:
+            return []
+        req = DEFAULT_REQUIRED_SIGNOFFS
+    elif not (isinstance(req, list) and req and all(isinstance(s, str) and s for s in req)):
+        return ["pipeline_config.required_signoffs must be a non-empty list of stage names"]
+    hist = [h for h in state.get("history") or [] if isinstance(h, dict)]
+    bad = []
+    for s in dict.fromkeys(req):
+        if s == stage:
+            continue
+        entries = [h for h in hist if h.get("stage") == s]
+        if not entries:
+            bad.append(f"required sign-off {s} not recorded: run it (or remove it from "
+                       "pipeline_config.required_signoffs with the user's approval) before " + stage)
+        elif entries[-1].get("decision") != "proceed":
+            bad.append(f"required sign-off {s}: latest entry is {entries[-1].get('decision')!r}, "
+                       f"not proceed: re-run it before {stage}")
+        elif needs_evidence(s, "proceed") and not entries[-1].get("evidence"):
+            bad.append(f"required sign-off {s} has no evidence recorded: re-record it with "
+                       "stage-done --evidence")
+    return bad
+
+
 def gate(state, stage, decision, metrics=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
+    return _gate(state, stage, metrics) + required_signoffs(state, stage)
+
+
+def _gate(state, stage, metrics):
     hist = state.get("history") or []
     if not isinstance(hist, list):
         return ["history must be a list"]

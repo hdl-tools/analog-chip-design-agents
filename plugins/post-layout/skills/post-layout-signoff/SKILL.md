@@ -159,11 +159,13 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 | Stability | `worst_pm_deg` ≥ `specs.phase_margin_deg` with margin |
 | Yield | Monte-Carlo yield ≥ `constraints.yield.target_sigma` (where applicable) |
 | Closed loop | (when `constraints.closed_loop` set) every (corner, N) row of `post_layout.closed_loop` has `pass: true` |
-| Tape-out gate | `tapeout_signoff` checkpoint approved (human) |
+| Required sign-offs | every stage in `pipeline_config.required_signoffs` (default: the full analog flow) has a current `proceed` with evidence; `stage-done` refuses `tapeout_signoff` otherwise |
+| Tape-out checkpoint | `tapeout_signoff` checkpoint approved (human) |
 
 ### Domain Rules
 1. Confirm every post-layout spec passes with margin and degradation is within budget.
-2. Honour the `tapeout_signoff` checkpoint — halt for human approval before declaring tape-out ready.
+2. Before recording `tapeout_signoff`, list `pipeline_config.required_signoffs` (default: `architecture_signoff`, `design_review`, `sim_signoff`, `layout_check`, `pv_signoff`, `pex_signoff`, `reliability_signoff`) against `history[]` and put the result in the tape-out checklist. A missing or stale sign-off is not yours to fill in: record `--decision escalate` naming it, and the pipeline dispatches its owner.
+2a. Honour the `tapeout_signoff` checkpoint — halt for human approval before declaring tape-out ready.
 3. Produce the tape-out checklist; report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
