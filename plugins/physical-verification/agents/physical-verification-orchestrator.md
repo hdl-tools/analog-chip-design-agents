@@ -23,6 +23,10 @@ custom-layout to repair it.
 ## Stage Sequence
 drc → lvs → antenna_erc → density_dfm → pv_signoff
 
+These stages sign off one block. Full-chip DRC/ERC (inter-block, IO and seal ring, chip fill,
+supply-domain crossings) follows the skill's §Chip scope and is run by ams-integration at its
+`chip_drc_erc` stage on the assembled top. A block's `waived_to_chip_fill` is closed there.
+
 ## Tool Options
 
 ### Open-Source

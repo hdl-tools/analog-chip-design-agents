@@ -2,6 +2,18 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Added (chip-level DRC/ERC)
+
+- **`chip_drc_erc` stage** in ams-integration, between `power_intent_check` and
+  `integration_signoff`. It runs full-chip DRC (block boundaries, top routing, IO and seal ring,
+  chip fill) and full-chip ERC across power domains (floating wells, wrong well/substrate ties,
+  cross-domain gates without level shifter or isolation, thin-oxide overvoltage, ESD discharge
+  paths, supply shorts) with the PDK's chip deck. It also closes every block's
+  `waived_to_chip_fill` density waiver.
+- **Physical-verification §Chip scope** holds those rules. Integration sign-off now needs
+  `chip_drc_violations`, `chip_erc_violations` and `chip_antenna_violations` = 0 and
+  `chip_density_pass`, recorded in `ams_integration.chip_pv`, with fix routing by cause.
+
 ### Fixed (sign-off)
 
 - **Evidence-backed sign-off.** A `*_signoff` stage recorded with `--decision proceed` (all but

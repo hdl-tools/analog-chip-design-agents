@@ -235,7 +235,7 @@ intended content for each SKILL/orchestrator pair. Tool lists separate
 - **Tools — OSS:** **openEMS** (FDTD), **FastHenry/FastCap**, **gmsh** (mesh), scikit-rf (fitting). **Proprietary:** Ansys **HFSS** / SIwave / RaptorX, Keysight **Momentum/RFPro/EMPro**, Cadence **EMX** & AWR AXIEM/Analyst, **Sonnet**.
 
 ### 5.14 `ams-integration`
-- **Stages:** `ip_qualification → top_assembly → boundary_connect_rules → chip_level_ams_sim → power_intent_check → integration_signoff`
+- **Stages:** `ip_qualification → top_assembly → boundary_connect_rules → chip_level_ams_sim → power_intent_check → chip_drc_erc → integration_signoff`
 - **QoR:** connectivity (LVS at top), AMS top-sim pass, power-intent (UPF) consistency, IO/ESD ring completeness, analog-island isolation.
 - **Loop-backs:** sim/connectivity fail → `fix_request` to the offending domain; power-intent fail → `ams_top` rework (×2).
 - **Tools — OSS:** cocotb co-sim, KLayout/Magic+Netgen top-level LVS. **Proprietary:** Virtuoso (top assembly), Xcelium AMS / Spectre AMS, VCS-AMS, Siemens Symphony; UPF flows via Synopsys/Cadence.
