@@ -107,6 +107,12 @@ documented per-skill defaults when a key is absent.
       "startup_time_max_s": 5e-5, "inrush_max_a": 1e-2,
       "por": { "vth_rise_v": 1.5, "vth_fall_v": 1.4, "hyst_min_v": 0.05, "delay_s": [1e-5, 1e-4] },
       "brownout": { "vth_v": 1.45, "filter_s": 1e-6 }
+    },
+    "converter": {                      // ADC/DAC only; architecture captures; stage-done gates sim/tapeout sign-off on it
+      "type": "adc", "architecture": "sar", "resolution_bits": 10, "fs_hz": 1e8, "full_scale_vpp": 1.6,
+      "inl_lsb_max": 1.0, "dnl_lsb_max": 0.5, "inl_definition": "endpoint", "no_missing_codes": true,
+      "enob_min": 9.0, "enob_reference": "full_scale", "sndr_db_min": 56, "sfdr_dbc_min": 65,
+      "thd_db_max": -62, "amp_dbfs": -1, "fin_hz": [1.1e6, 4.9e7]
     }
   }
 }
@@ -184,11 +190,11 @@ Phase 1–4), e.g.:
   "modeling":    { "model_source": "…", "osdi": "…", "connect_modules": ["…"], "model_error_pct": null, "sim_speedup_x": null, "rnm_coverage_pct": null, "signoff": false },
   "ams":         { "testbench": "…", "functional_coverage_pct": null, "rnm_mismatch_count": null, "regression_failures": null, "specs_pass": false, "signoff": false },
   "circuit":     { "netlist": "…", "lvs_netlist": "…", "dc_gain_db": null, "phase_margin_deg": null, "signoff": false },
-  "sim":         { "specs_pass": false, "mc_yield_sigma": null, "closed_loop": [], "power_up": [], "signoff": false },
+  "sim":         { "specs_pass": false, "mc_yield_sigma": null, "closed_loop": [], "power_up": [], "converter": null, "signoff": false },
   "layout":      { "gds": "…", "database": "oa|gds_only", "area_um2": null, "matching_sigma_pct": null, "density_pct": null, "signoff": false },
   "physical_verification": { "drc_violations": null, "lvs_errors": null, "antenna_violations": null, "signoff": false },
   "pex":         { "netlist": "…", "netlist_format": "…", "name_map": "…", "r_count": null, "c_count": null, "coupling_caps": null, "degradation": {…}, "signoff": false },
-  "post_layout": { "specs_pass": false, "worst_pm_deg": null, "spec_degradation_pct": null, "failing_corners": null, "closed_loop": [], "power_up": [], "signoff": false },
+  "post_layout": { "specs_pass": false, "worst_pm_deg": null, "spec_degradation_pct": null, "failing_corners": null, "closed_loop": [], "power_up": [], "converter": null, "signoff": false },
   "reliability": { "em_margin_pct": null, "ir_drop_pct": null, "esd_violations": null, "signoff": false },
   "char":        { "lib": "…", "views": {…}, "views_consistent": false, "sv_model_validated": false, "lib_arcs": null, "char_error_pct": null, "corners_covered": null, "signoff": false },
   "rf":          { "nf_db": null, "gain_db": null, "iip3_dbm": null, "phase_noise_dbc_hz": null,

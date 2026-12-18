@@ -101,3 +101,15 @@ def test_bad_power_up_rejected(bad):
     state = _state()
     state["constraints"]["power_up"] = bad
     assert list(_validator().iter_errors(state))
+
+
+def test_converter_constraints_validate():
+    state = _state()
+    state["constraints"]["converter"] = {"type": "adc", "resolution_bits": 10, "fs_hz": 1e8,
+                                         "inl_lsb_max": 1.0, "dnl_lsb_max": 0.5,
+                                         "inl_definition": "endpoint", "enob_min": 9.0,
+                                         "enob_reference": "full_scale", "sfdr_dbc_min": 65}
+    errs = list(_validator().iter_errors(state))
+    assert not errs, [e.message for e in errs]
+    state["constraints"]["converter"]["type"] = "adc_sar"
+    assert list(_validator().iter_errors(state))

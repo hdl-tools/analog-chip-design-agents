@@ -2,6 +2,24 @@
 
 ## [Unreleased] — independent review: sign-off gates, tooling, installers, docs
 
+### Added (ADC/DAC flow)
+
+- **`converter_characterization` stage** in circuit-simulation (ADC/DAC blocks,
+  `constraints.converter` set), between `power_up` and `monte_carlo`.
+  - Static: INL/DNL by code density (ADC, ramp or arcsine-corrected sine, ≥ 16 hits per code) or
+    code sweep (DAC), plus missing codes and monotonicity. It runs under Monte Carlo, because
+    mismatch sets linearity.
+  - Dynamic: SNR, SNDR, ENOB, SFDR and THD from a coherent FFT with transient noise on, at every
+    corner, for a low and a near-Nyquist input. An ideal-quantiser check proves the testbench
+    first. DAC glitch and settling, and sigma-delta idle tones and stability, are covered too.
+  - Post-layout re-runs it on the extracted netlist.
+- **`stage-done` converter gate.** With `constraints.converter` set, `sim_signoff` and
+  `tapeout_signoff` are refused unless `sim.converter` / `post_layout.converter` hold numeric
+  INL/DNL and at least one dynamic row, every row passes, and every value is inside the limits.
+  14 tests pin it.
+- analog-architecture captures `constraints.converter` (never deriving a missing limit). The
+  schema (both copies) and docs describe it.
+
 ### Added (power-up flow)
 
 - **`power_up` stage** in circuit-simulation, between `corner_analysis` and `monte_carlo`. It

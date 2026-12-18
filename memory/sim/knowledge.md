@@ -15,6 +15,9 @@ Seeded known patterns. The `analog-memory-keeper` skill merges new entries from
 | Reference "starts" in every run | The run began from `.op`, which finds the intended state; re-run `power_up` from 0 V with `uic` |
 | POR passes the fast ramp, chatters or never releases on the slow ramp | Real start-up failure (comparator offset / hysteresis); fix_request → circuit-design |
 | POR fine from 0 V, stuck after a dip to an intermediate voltage | Timing node not discharged; test the partial power cycle every time |
+| ADC SNR exactly 6.02·N + 1.76 dB | Transient noise off — the result is quantisation only; re-run with noise |
+| FFT skirts / ENOB moves with record length | Non-coherent f_in: pick M odd and coprime with N, or window and sum the leakage bins |
+| INL/DNL clean at nominal, fails in silicon | Linearity is mismatch-limited: sign off INL/DNL under Monte Carlo, not one nominal sweep |
 
 ## Successful Solver Flags (ngspice / Xyce)
 

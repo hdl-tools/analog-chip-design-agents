@@ -32,6 +32,9 @@ in each post_layout.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
 pending_approval is null (service it, or escalate).
+Converters: when constraints.converter is set, sim_signoff (sim.converter) and tapeout_signoff
+(post_layout.converter) need numeric static inl_lsb / dnl_lsb, at least one dynamic row, every
+row pass: true, and every reported value inside the constraints.converter limits.
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 Exit codes: 0 recorded; 2 usage error; 3 refused (stale file, unmet gate, bad input or state).
 """
@@ -55,6 +58,13 @@ FINAL = ("design_review", "layout_check", "environment_validation") + PIPELINE_E
 # Sign-off stages whose closed-loop rows must hold simulated (not analytic) figures.
 CLOSED_LOOP_ROWS = {"sim_signoff": "sim.closed_loop", "tapeout_signoff": "post_layout.closed_loop"}
 NO_EVIDENCE = ("architecture_signoff",)  # budget sign-off: analytic by design
+# ADC/DAC results each sign-off reads when constraints.converter is set.
+CONVERTER_BLOCKS = {"sim_signoff": "sim.converter", "tapeout_signoff": "post_layout.converter"}
+# constraints.converter limit -> (result field, "max" | "min"); static fields are |worst| in LSB.
+CONVERTER_STATIC = {"inl_lsb_max": ("inl_lsb", "max"), "dnl_lsb_max": ("dnl_lsb", "max")}
+CONVERTER_DYNAMIC = {"enob_min": ("enob", "min"), "sndr_db_min": ("sndr_db", "min"),
+                     "snr_db_min": ("snr_db", "min"), "sfdr_dbc_min": ("sfdr_dbc", "min"),
+                     "thd_db_max": ("thd_db", "max")}
 
 
 def _load(name, path):
@@ -137,10 +147,66 @@ def out_of_contract(contract, metrics):
     return bad
 
 
+def _limit_bad(where, field, value, limit, kind):
+    if not num(limit):
+        return None
+    if not num(value):
+        return f"{where}: {field} not reported as a number"
+    v = abs(value) if kind == "max" and field in ("inl_lsb", "dnl_lsb") else value
+    if (kind == "max" and v > limit) or (kind == "min" and v < limit):
+        return f"{where}: {field} {value:g} {'>' if kind == 'max' else '<'} limit {limit:g}"
+    return None
+
+
+def converter_gate(state, stage):
+    """ADC/DAC sign-off: measured static and dynamic results inside constraints.converter."""
+    spec = get(state, "constraints.converter")
+    if stage not in CONVERTER_BLOCKS or spec is None:
+        return []
+    if not isinstance(spec, dict):
+        return ["constraints.converter must be an object"]
+    where = CONVERTER_BLOCKS[stage]
+    res = get(state, where)
+    if not isinstance(res, dict):
+        return [f"{where} missing: run converter_characterization before {stage}"]
+    bad = []
+    static = res.get("static")
+    if not isinstance(static, dict):
+        bad.append(f"{where}.static missing: measure INL/DNL (code density / code sweep)")
+        static = {}
+    else:
+        bad += [f"{where}.static.{f} not reported as a number" for f in ("inl_lsb", "dnl_lsb")
+                if not num(static.get(f))]
+    for lim, (f, kind) in CONVERTER_STATIC.items():
+        if num(static.get(f)):
+            bad.append(_limit_bad(f"{where}.static", f, static.get(f), spec.get(lim), kind))
+    if spec.get("no_missing_codes") and static.get("missing_codes") not in (0, False, []):
+        bad.append(f"{where}.static.missing_codes is {static.get('missing_codes')!r}: no missing codes required")
+    if spec.get("monotonic") and static.get("monotonic") is not True:
+        bad.append(f"{where}.static.monotonic is {static.get('monotonic')!r}: monotonicity required")
+    rows = res.get("dynamic")
+    if not isinstance(rows, list) or not rows:
+        bad.append(f"{where}.dynamic rows missing: measure SNR/SNDR/SFDR per corner and f_in")
+        rows = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            bad.append(f"{where}.dynamic row {i} malformed")
+            continue
+        if r.get("pass") is not True:
+            bad.append(f"{where}.dynamic row {i} ({r.get('corner')}, {r.get('fin_hz')}) does not pass")
+        for lim, (f, kind) in CONVERTER_DYNAMIC.items():
+            if num(spec.get(lim)):
+                bad.append(_limit_bad(f"{where}.dynamic row {i}", f, r.get(f), spec.get(lim), kind))
+    return [b for b in bad if b]
+
+
 def gate(state, stage, decision, metrics=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
+    conv = converter_gate(state, stage)
+    if conv:
+        return conv
     hist = state.get("history") or []
     if not isinstance(hist, list):
         return ["history must be a list"]

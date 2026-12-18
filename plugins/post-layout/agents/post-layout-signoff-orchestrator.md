@@ -98,6 +98,9 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
   has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
 - Power-up (when `sim.power_up` has rows): start-up, POR / brown-out and sequencing re-run on the
   extracted netlist from 0 V; every `post_layout.power_up` row has `pass: true`
+- Converter (when `constraints.converter` is set): INL/DNL and SNR/SNDR/ENOB/SFDR/THD re-measured on
+  the extracted netlist, in `post_layout.converter`, within `constraints.converter`; `stage-done`
+  refuses `tapeout_signoff` otherwise
 - `tapeout_signoff` checkpoint approved (human gate)
 
 ## Opening a fix_request
@@ -185,6 +188,7 @@ Domain fields to merge:
   }
 }
 ```
+`converter` (ADC/DAC, `constraints.converter` set): same format as `sim.converter`; null otherwise.
 `power_up` (blocks circuit-simulation ran `power_up` on): one row per (corner, ramp, sequence), same
 fields as `sim.power_up`; leave `[]` otherwise.
 `closed_loop` (closed-loop blocks only): one row per (corner, N),

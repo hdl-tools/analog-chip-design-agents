@@ -267,3 +267,60 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
     st["post_layout"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
+# ---- ADC/DAC sign-off: constraints.converter -------------------------------------------------
+
+CONV_SPEC = {"type": "adc", "resolution_bits": 10, "fs_hz": 1e8, "inl_lsb_max": 1.0,
+             "dnl_lsb_max": 0.5, "enob_min": 9.0, "sfdr_dbc_min": 65, "thd_db_max": -62,
+             "no_missing_codes": True}
+
+
+def _conv_row(**kw):
+    row = {"corner": "ss_125", "fin_hz": 4.9e7, "amp_dbfs": -1, "snr_db": 58, "sndr_db": 57.5,
+           "sfdr_dbc": 70, "thd_db": -68, "enob": 9.26, "pass": True}
+    return {**row, **kw}
+
+
+def _conv_signoff(tmp_path, converter, stage="sim_signoff", spec=CONV_SPEC):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    block = "sim" if stage == "sim_signoff" else "post_layout"
+    st = {"format_version": "1.0", "constraints": {"converter": spec}, block: {"converter": converter},
+          "pipeline_config": {"required_signoffs": [stage]}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", "circuit-simulation-orchestrator", "--stage", stage, "--decision", "proceed",
+            "--evidence", str(_evidence(tmp_path))]
+    return _stage_done(args, tmp_path, mem)
+
+
+GOOD_STATIC = {"inl_lsb": -0.8, "dnl_lsb": 0.4, "missing_codes": 0, "monotonic": True}
+
+
+@pytest.mark.parametrize("stage", ["sim_signoff", "tapeout_signoff"])
+def test_converter_signoff_passes_inside_limits(tmp_path, stage):
+    res, out = _conv_signoff(tmp_path, {"static": GOOD_STATIC, "dynamic": [_conv_row()]}, stage)
+    assert res.returncode == 0, out
+
+
+@pytest.mark.parametrize("converter,why", [
+    (None, "missing: run converter_characterization"),
+    ({"dynamic": [_conv_row()]}, "static missing"),
+    ({"static": {"dnl_lsb": 0.4}, "dynamic": [_conv_row()]}, "inl_lsb not reported"),
+    ({"static": {**GOOD_STATIC, "inl_lsb": -1.3}, "dynamic": [_conv_row()]}, "inl_lsb -1.3 > limit 1"),
+    ({"static": {**GOOD_STATIC, "missing_codes": 2}, "dynamic": [_conv_row()]}, "no missing codes"),
+    ({"static": GOOD_STATIC, "dynamic": []}, "dynamic rows missing"),
+    ({"static": GOOD_STATIC, "dynamic": [_conv_row(enob=8.7)]}, "enob 8.7 < limit 9"),
+    ({"static": GOOD_STATIC, "dynamic": [_conv_row(sfdr_dbc=60)]}, "sfdr_dbc 60 < limit 65"),
+    ({"static": GOOD_STATIC, "dynamic": [_conv_row(thd_db=-55)]}, "thd_db -55 > limit -62"),
+    ({"static": GOOD_STATIC, "dynamic": [_conv_row(enob=None)]}, "enob not reported"),
+    ({"static": GOOD_STATIC, "dynamic": [_conv_row(**{"pass": False})]}, "does not pass"),
+])
+def test_converter_signoff_refused(tmp_path, converter, why):
+    res, out = _conv_signoff(tmp_path, converter)
+    assert res.returncode == 3 and any(why in u for u in out["unmet_signoff"]), out
+
+
+def test_no_converter_constraint_no_gate(tmp_path):
+    res, out = _conv_signoff(tmp_path, None, spec=None)
+    assert res.returncode == 0, out

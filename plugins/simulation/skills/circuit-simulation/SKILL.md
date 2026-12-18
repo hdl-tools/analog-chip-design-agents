@@ -257,6 +257,84 @@ entry. For any other block, record the stage as not applicable, with the reason.
 
 ---
 
+## Stage: converter_characterization
+
+Applies when `constraints.converter` is set (an ADC or DAC block). For any other block, record the
+stage as not applicable. Definitions follow IEEE 1241 (ADC) and IEEE 1658 (DAC). LSB =
+full scale / 2^`resolution_bits`.
+
+### Domain Rules — static linearity (INL / DNL)
+1. **ADC:** code-density (histogram) test. Either use a slow ramp slightly beyond full scale with
+   ≥ 16 hits per code on average, or a sine slightly beyond full scale with the arcsine
+   correction. From the code transition levels, report DNL per code, missing codes (DNL ≤ −1 LSB,
+   or a code with 0 hits), and INL. Use the INL definition the SPEC names (endpoint or best-fit);
+   where it names none, report both and gate on endpoint, the more conservative one.
+2. **DAC:** step every code, or for ≥ 12 bits every code of each segment boundary and every
+   major-carry transition plus a uniform sample, and measure the settled output. Report INL, DNL
+   and monotonicity (DNL > −1 LSB everywhere), plus offset and gain error.
+3. Static linearity is set by mismatch, so a nominal sweep is not a sign-off. Run it under
+   Monte Carlo (process + mismatch) at the worst corner, at the sample count and pass rule of
+   `constraints.yield`, on max |INL|, max |DNL| and missing codes. When a full transistor-level
+   code sweep per sample does not fit the compute budget, extract the error sources at transistor
+   level (capacitor / current-source / resistor mismatch, comparator offset and noise) and apply
+   them to a behavioural model of the converter. Report both sample counts, as in `monte_carlo`.
+
+### Domain Rules — dynamic performance (SNR / SNDR / ENOB / SFDR / THD)
+4. **Coherent sampling:** f_in = (M / N)·f_s with M odd and coprime to N and N a power of 2
+   (default N = 4096, or 8192 at ≥ 14 bits). With no coherent setup, use a 4-term Blackman-Harris
+   window and sum the leakage bins. Discard the pipeline latency and start-up samples before the
+   record.
+5. **Stimulus:** amplitude from the SPEC, default −1 dBFS. Input frequencies are one low f_in and
+   one near f_s/2 (Nyquist converters), or across the signal band (oversampled; `bw_hz`, `osr`).
+   Drive with an ideal source unless the SPEC includes the driver, and add clock jitter where the
+   SPEC gives it.
+6. **Noise must be on:** run with transient noise enabled (thermal and flicker) at the simulator's
+   noise bandwidth ≥ f_s/2. Without it SNR shows quantisation only and is optimistic. Check the
+   testbench first with an ideal N-bit quantiser: it must give 6.02·N + 1.76 dB within 0.5 dB, which
+   proves the tolerances, timestep and FFT.
+7. **Report:** SNR, SNDR and THD (harmonics 2 to 10, aliased bins included) in dB, SFDR in dBc,
+   and ENOB = (SNDR − 1.76) / 6.02. State whether ENOB is referred to full scale (SNDR corrected by
+   the input level below full scale) or to the input level, and gate the way the SPEC defines it.
+8. **DAC dynamic:** the output spectrum at the specified update rate and output load: SFDR, THD and
+   SNDR in the Nyquist band, plus glitch energy (major carry) and settling time to ½ LSB.
+9. **Sigma-delta:** in-band SQNR / SNDR, idle tones (DC input sweep across full scale, small steps),
+   and the maximum stable amplitude (the modulator must recover from overload).
+10. Gate every dynamic metric at every corner of `corner_analysis` (at least the low and the
+    near-Nyquist f_in). Run Monte Carlo at the worst corner for SNDR and SFDR when mismatch sets
+    them (calibration off, unless the SPEC signs off with calibration on).
+
+### Domain Rules — results and routing
+11. Write `sim.converter`:
+    `{static: {inl_lsb, dnl_lsb, inl_definition, missing_codes, monotonic, offset_lsb,
+    gain_error_pct, mc_samples}, dynamic: [{corner, fin_hz, amp_dbfs, snr_db, sndr_db, sfdr_dbc,
+    thd_db, enob, pass}]}`.
+    `inl_lsb` and `dnl_lsb` are the worst |value| (MC: the mean + k·σ bound). `stage-done` refuses
+    `sim_signoff` while these are missing, any row fails, or a value breaks `constraints.converter`.
+12. A miss is a `spec_violation` `fix_request` → circuit-design. Name the dominant error: the
+    mismatch source for INL/DNL, the noise contributor for SNR, and the harmonic and its source
+    (sampling switch, comparator kickback, reference settling) for SFDR/THD.
+
+### QoR Metrics to Evaluate
+- `|INL|` ≤ `inl_lsb_max`, `|DNL|` ≤ `dnl_lsb_max`, no missing codes / monotonic when specified
+- ENOB ≥ `enob_min`, SNDR ≥ `sndr_db_min`, SNR ≥ `snr_db_min`, SFDR ≥ `sfdr_dbc_min`, THD ≤ `thd_db_max` at every corner and input frequency
+- Ideal-quantiser check passed (testbench credible)
+
+### Common Issues & Fixes
+| Issue | Fix |
+|-------|-----|
+| SNR equals the ideal 6.02·N + 1.76 dB | Transient noise was off; re-run with noise on |
+| Spectral leakage skirts around the fundamental | Not coherent: fix M/N, or window and sum the leakage bins |
+| SFDR set by HD2 / HD3 at high f_in | fix_request → circuit-design (bootstrapped switch / sampling linearity) |
+| DNL spikes at major carries | Mismatch of the MSB elements; fix_request → circuit-design (sizing / segmentation / calibration) |
+| Code-density counts too low per code | Slow the ramp / lengthen the record (≥ 16 hits per code) |
+
+### Output Required
+- Converter report: INL/DNL plots and worst values (with MC), missing codes / monotonicity,
+  FFT plots and the SNR / SNDR / SFDR / THD / ENOB table per corner and f_in, ideal-quantiser check
+- `sim.converter`
+
+---
+
 ## Stage: monte_carlo
 
 ### Domain Rules
@@ -284,6 +362,7 @@ entry. For any other block, record the stage as not applicable, with the reason.
 | All transient specs | pass at all corners |
 | Noise | within spec |
 | Closed loop (when `constraints.closed_loop` set) | every (corner, N) in `sim.closed_loop` passes lock time, ripple, PM, power |
+| Converter (when `constraints.converter` set) | `sim.converter` static INL/DNL within limits under Monte Carlo; every dynamic row passes SNR / SNDR / ENOB / SFDR / THD at every corner and f_in (`stage-done` gate) |
 | Power-up (blocks the `power_up` stage applies to) | every (corner, ramp, sequence) row in `sim.power_up` has `pass: true`; POR / brown-out thresholds within `constraints.power_up` |
 | Parasitic margin | specs met with `constraints.parasitic_margin` applied |
 | Monte-Carlo yield | ≥ `design_state.constraints.yield.target_sigma` |
@@ -315,6 +394,7 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 - `constraints.corners.temp_c` (default: `[27]`), `constraints.corners.voltage_pct` (default: `[0]`)
 - `constraints.yield.target_sigma` (default: 3), `constraints.yield.mc_samples` (default: 1000)
 - `constraints.closed_loop`, `constraints.parasitic_margin` — gate on them when set
+- `constraints.converter` (ADC/DAC type, resolution, f_s, full scale, limits); when set, `converter_characterization` runs and `sim_signoff` is gated on it
 - `constraints.power_up` (ramp times, sequences, start-up time, POR / brown-out limits); ramps default to 1 µs and 10 ms and sequences to every order when absent; a POR / brown-out block without thresholds is a `spec_gap`
 
 Skip constraint validation entirely when invoked in fix-request-servicing/re-validation mode.

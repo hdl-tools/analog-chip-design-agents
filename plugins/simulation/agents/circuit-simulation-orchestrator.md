@@ -15,7 +15,7 @@ skills:
 You are the Circuit Simulation Orchestrator.
 
 ## Stage Sequence
-testbench_setup → dc_op → ac_analysis → transient → noise_analysis → corner_analysis → power_up → monte_carlo → sim_signoff
+testbench_setup → dc_op → ac_analysis → transient → noise_analysis → corner_analysis → power_up → converter_characterization → monte_carlo → sim_signoff
 
 ## Tool Options
 
@@ -90,6 +90,8 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - power_up FAIL (no start-up / sequencing)   → open fix_request → circuit-design (failure_class: functional)
 - power_up FAIL (POR / BOD / start-up time)  → open fix_request → circuit-design (failure_class: spec_violation)
 - power_up result from a `.op` start         → re-run power_up from 0 V (`uic`) (max 1×); never sign off on it
+- converter_characterization FAIL (INL/DNL, SNR/SNDR/ENOB/SFDR/THD miss) → open fix_request → circuit-design (failure_class: spec_violation)
+- converter_characterization ideal-quantiser check FAIL → testbench_setup (tolerances / timestep / FFT) (max 2×) → escalate (failure_class: tool_error)
 - monte_carlo FAIL (yield miss)             → open fix_request → circuit-design (failure_class: yield)
 - any loop exceeds its cap                  → escalate to the user with full state + recommendation
 
@@ -108,6 +110,10 @@ PASS so the analog-pipeline-orchestrator can advance. If it still fails, update 
 - When the measured Kvco/Icp leave `architecture.loop_budget.contract`, open the fix_request with
   `route_to: analog-architecture` instead of circuit-design
 - All specs pass with `constraints.parasitic_margin` applied in the testbench
+- Converter (when `constraints.converter` is set): INL/DNL by code density (ADC) or code sweep
+  (DAC) under Monte Carlo, missing codes / monotonicity, and SNR, SNDR, ENOB, SFDR, THD from a
+  coherent FFT with transient noise on, at every corner and input frequency, all within
+  `constraints.converter`. Written to `sim.converter`; `stage-done` refuses `sim_signoff` otherwise
 - Power-up (self-biased, regulator, oscillator/PLL, POR/brown-out, multi-supply blocks, or
   `constraints.power_up` set): from 0 V at every corner × ramp (SPEC ramps, else 1 µs and 10 ms) ×
   supply sequence, the block starts, POR/brown-out thresholds and delays are within spec, and no
@@ -169,7 +175,7 @@ both on every call. It allocates this run's `run_id` on the first stage of the p
 session, upserts the single experiences line (stages completed, `key_metrics`, issues from
 non-proceed reasons), and sets `signoff_achieved` only when a sign-off or final stage proceeds.
 Pass each measured metric with `--metrics` on the stage that produced it, using these
-`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`, `worst_startup_time_s`, `startup_failures`. Describe a fix you applied in that
+`key_metrics` names: `worst_pm_deg`, `worst_gain_db`, `mc_yield_sigma`, `failing_corners`, `convergence_failures`, `worst_startup_time_s`, `startup_failures`, `inl_lsb`, `dnl_lsb`, `enob`, `sfdr_dbc`. Describe a fix you applied in that
 stage's `--reason`.
 
 ## Design State
@@ -195,10 +201,14 @@ Domain fields to merge:
     "mc_yield_sigma": null,
     "closed_loop": [],
     "power_up": [],
+    "converter": null,
     "signoff": false
   }
 }
 ```
+`sim.converter` (only when `constraints.converter` is set): `{static: {inl_lsb, dnl_lsb,
+inl_definition, missing_codes, monotonic, offset_lsb, gain_error_pct, mc_samples}, dynamic: [{corner,
+fin_hz, amp_dbfs, snr_db, sndr_db, sfdr_dbc, thd_db, enob, pass}]}`.
 `sim.power_up` rows (blocks the `power_up` stage applies to): `{corner, ramp_s, sequence, started,
 startup_time_s, inrush_peak_a, por_vth_rise_v, por_vth_fall_v, por_delay_s, bod_trip_v,
 back_power, pass}`.
