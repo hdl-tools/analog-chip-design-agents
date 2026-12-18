@@ -6,7 +6,7 @@ description: >
   begins. Use when planning a receiver front-end, data-converter front-end, sensor AFE,
   PLL/clock, or PMIC from a system spec down to a per-block specification contract.
 version: 1.0.0
-author: chuanseng-ng
+author: hdl-tools
 license: MIT
 allowed-tools: Read, Write, Bash
 ---
@@ -70,12 +70,14 @@ and does not require a `pdk`.
 5. Flag any spec that is null but required for budgeting as a `spec_gap` escalation candidate — do not invent a missing top-level target.
 5a. Record spec semantics with each target: whether it is a **min** or **max** limit (a guaranteed bound over the stated conditions and corners) or only **typ** (nominal corner, informative; never a sign-off gate), and the conditions it holds under (load, temperature range, supply range, source/load impedance, bandwidth). Downstream sign-off checks a min/max limit at every corner within those conditions; a typ-only number with no limit is a `spec_gap` if a block must be signed off against it.
 6. PLL / any feedback loop: capture `constraints.closed_loop` = `{f_ref_hz, n_values, lock_time_max_s, lock_window_ppm, ripple_max_v, pm_min_deg, power_max_w}` from the spec (`pm_min_deg` default 50 when the spec is silent, noted). `n_values` lists **every** divide ratio the block must support. Do not invent a different key.
+6a. Corners and Monte Carlo: record the SPEC's PVT corners, RC corners, sample count and sigma target in `constraints.corners` and `constraints.yield` with `source: "spec"`. For every key the SPEC leaves out, write the default from [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md) (TT/SS/FF/SF/FS × −40/27/125 °C × supply ±10 %; SS-hot with Cworst/RCworst, FF-cold with Cbest/RCbest, others typical; ≥ 200 Monte Carlo samples per worst corner, pass on mean ∓ 3σ) and set `source` to `"default"` or `"mixed"`. Note the defaulted keys in the stage's history `reason`. A nominal-only corner set is never the default.
 7. Ground / supply domains: from the pin list, record one `constraints.ground_domains` entry per ground domain `{name, pins, bulk_net, isolation}`. Separate grounds (e.g. an analog and a digital ground) on one common substrate need an isolation other than `shared` (`substrate_cut`, `deep_nwell` or `triple_well`, whichever the process offers) unless the spec says they are tied; otherwise LVS stamps the whole substrate with one ground and fails.
 
 ### QoR Metrics to Evaluate
 - All required top-level budget targets present and non-null (or `spec_gap` raised)
 - Chain type classified; dominant budget identified
 - Signal convention and reference impedance recorded
+- `constraints.corners` and `constraints.yield` populated, each with `source`
 - Closed-loop chains: `constraints.closed_loop` complete; multi-ground blocks: `constraints.ground_domains` set
 
 ### Common Issues & Fixes
@@ -105,11 +107,12 @@ and does not require a `pdk`.
    `Kvco(s) = Kvco / (1 + s/ωm)` (Kvco in rad/s/V) where `ωm` is the VCO's voltage-to-current / bias-mirror pole, and `Td` the PFD/divider delay (≈ half a reference period for a sampled loop). Include **every** pole — omitting the bias-mirror pole overstates PM.
    - Kvco is a range: take `[min, max]` across the tuning range and corners, not one point. For a non-linear VCO curve, evaluate Kvco at each lock point `f = N·f_ref` (each N × corner), since the slope can vary 2× across N; budget PM/ripple at those lock-point slopes.
    - Never widen a contract range to match a measured circuit value without an approved `pending_approval`; out-of-contract measurements mean the circuit or the budget is re-done. Any contract or loop-filter/Icp change is a re-budget: re-run every N × corner check and record `architecture_signoff` again (`stage-done` refuses `topology_selection` until you do). Icp, R, C1, C2 come from the spec and Kvco range: choose the unity-gain bandwidth `ωc ≤ 2π·f_ref/10`, place the zero `1/(R·C1)` ≈ `ωc/4` and the pole `≈ 4·ωc`, then solve Icp for `|L(jωc)| = 1`.
-   - Evaluate PM, lock time (to `lock_window_ppm`) and ripple (`≈ Icp·Δt_on·mismatch / C2` per reference cycle) for **every** N in `closed_loop.n_values` × Kvco min/max; the budget closes only when the worst point meets `pm_min_deg`, `lock_time_max_s`, `ripple_max_v`.
+   - Evaluate PM, lock time (to `lock_window_ppm`) and ripple (`≈ Icp·(t_rst·mismatch + t_skew) / C2` per reference cycle, where `t_rst` is the PFD minimum reset pulse and `t_skew` the up/down switch skew; never let `Δt_on → 0`: until circuit-design measures them, budget the conservative floor `Icp·t_rst / C2` with `t_rst` ≥ a few gate delays of the node) for **every** N in `closed_loop.n_values` × Kvco min/max; the budget closes only when the worst point meets `pm_min_deg`, `lock_time_max_s`, `ripple_max_v`.
    - Check the VCO range covers `N_max · f_ref` at the slow corner and `N_min · f_ref` at the fast corner, with the `parasitic_margin.speed_derate` applied.
    - Budget **acquisition**, not only the linear loop: the worst-case lock time from `en_i` rise includes the large-signal slew of vtune across its whole range, `t_slew ≈ C_total·ΔV_tune / Icp` (ΔV_tune from start voltage to the lock voltage at the slow/fast extreme), plus about 4/(ζ·ωc) settling. A budget whose linear PM passes but whose slew time exceeds `lock_time_max_s` does not close.
    - Write every assumed block parameter the budget depends on as a contract range in `architecture.loop_budget.contract`, e.g. `{"kvco_hz_per_v": [min, max], "icp_a": [min, max], "v_tune_lock_v": [min, max]}`. Circuit-design must loop back here when a measured value leaves its range.
-   - An analytic budget is not a PM sign-off: list the figures it predicts (PM, lock time, ripple) in `architecture.loop_budget.requires_simulation`, so circuit-simulation reports them from simulation. List only figures every downstream stage that checks them can measure; a figure that needs a forced input (e.g. `vco_range_per_corner` needs a vctl sweep) must name its testbench recipe in `requires_simulation_recipes`, else mark it `pre_layout_only`.
+   - An analytic budget is not a PM sign-off: list the figures it predicts (PM, lock time, ripple) in `architecture.loop_budget.requires_simulation`, so circuit-simulation reports them from simulation. List only figures every downstream stage that checks them can measure; a figure that needs a forced input (e.g. `vco_range_per_corner` needs a vctl sweep) must name its testbench recipe in `requires_simulation_recipes`, else mark it `pre_layout_only`. Give **every** listed figure an entry `requires_simulation_recipes.<k> = {"stage": ..., "testbench": ...}` naming the stage that measures it (or list it in `pre_layout_only`); `stage-done` refuses `architecture_signoff` otherwise.
+   - Per-block sub-budgets (power, area, noise) are your allocations, not spec limits: when a block misses its share but the chain still fits the top spec, re-allocate within the spec yourself before escalating. Never write a looser limit into `constraints`: those are the user's spec, and `stage-done` refuses any stage that relaxed one after `spec_capture` (escalate via `pending_approval` instead).
    - A conclusion drawn from an idealised model (e.g. "a fixed Icp cannot reach the PM target") is medium confidence: record the model and its assumptions in `architecture.loop_budget` and let circuit-design confirm at transistor level before changing the architecture.
 
 ### QoR Metrics to Evaluate

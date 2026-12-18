@@ -225,6 +225,13 @@ def _gate(state, stage, metrics):
     lb = "architecture.loop_budget."
     bad = [lb + k + " missing" for k in ("contract", "requires_simulation", "t_slew_s")
            if not get(state, lb + k)]
+    if stage == "architecture_signoff":
+        bad += [b for b in out_of_contract(get(state, lb + "contract"), {}) if b.startswith("contract ")]
+        rec, pre = get(state, lb + "requires_simulation_recipes") or {}, get(state, lb + "pre_layout_only") or []
+        bad += [f"{lb}requires_simulation_recipes.{k} missing: name the stage and testbench that measure "
+                "it, or list it in pre_layout_only" for k in get(state, lb + "requires_simulation") or []
+                if isinstance(k, str) and k not in pre
+                and not (isinstance(rec, dict) and isinstance(rec.get(k), dict) and rec[k].get("stage"))]
     slew, tmax = get(state, lb + "t_slew_s"), get(state, "constraints.closed_loop.lock_time_max_s")
     if get(state, "constraints.closed_loop") is not None:
         if slew is not None and not num(slew):
@@ -233,6 +240,32 @@ def _gate(state, stage, metrics):
             bad.append(f"constraints.closed_loop.lock_time_max_s must be a number in seconds, got {tmax!r}")
     if num(slew) and num(tmax) and slew >= tmax:
         bad.append(f"t_slew_s {slew:g} >= lock_time_max_s {tmax:g}: acquisition does not close")
+    return bad
+
+
+def leaves(d, pre=""):
+    for k, v in (d or {}).items():
+        if isinstance(v, dict):
+            yield from leaves(v, pre + k + ".")
+        else:
+            yield pre + k, v
+
+
+def spec_loosened(state):
+    """constraints limits relaxed since spec_capture froze them (a *max* raised or a *min* lowered).
+    Only the user relaxes a spec: an approved pending_approval from the user re-freezes it."""
+    frozen = state.get("spec_frozen")
+    if not isinstance(frozen, dict):
+        return []
+    now = dict(leaves(state.get("constraints")))
+    bad = []
+    for k, old in leaves(frozen):
+        new, leaf = now.get(k), k.rsplit(".", 1)[-1]
+        if not (num(old) and num(new)):
+            continue
+        if ("max" in leaf and new > old) or ("min" in leaf and new < old):
+            bad.append(f"constraints.{k} relaxed {old:g} -> {new:g} after spec_capture: a spec limit is "
+                       "the user's; restore it, or escalate via pending_approval for the user to relax it")
     return bad
 
 
@@ -417,6 +450,11 @@ def record(a, path, root):
     if missing:
         raise Refused(f"--produced files not found: {missing}")
     unmet = gate(state, a.stage, a.decision, metrics)
+    pa = state.get("pending_approval") or {}
+    user_ok = (pa.get("status") == "approved" and pa.get("approved_by") == "user"
+               and pa.get("approved_at") != state.get("spec_frozen_approval"))
+    if a.decision == "proceed" and not user_ok:
+        unmet += spec_loosened(state)
     evidence = []
     if a.evidence or needs_evidence(a.stage, a.decision):
         evidence, ev_bad = check_evidence(a.evidence, metrics)
@@ -452,6 +490,10 @@ def record(a, path, root):
         except (OSError, ValueError) as e:
             warnings.append(f"memory record not written: {e}")
     state.setdefault("history", []).append(entry)
+    if a.decision == "proceed" and (a.stage == "spec_capture" or user_ok) and state.get("constraints"):
+        state["spec_frozen"] = json.loads(json.dumps(state["constraints"]))
+        if user_ok:
+            state["spec_frozen_approval"] = pa.get("approved_at")
     state["updated_at"] = now.isoformat()
     write_state(path, state)
     out = {"ok": True, "history_len": len(state["history"]), "memory": entry["memory_record"],

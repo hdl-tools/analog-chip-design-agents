@@ -63,6 +63,9 @@ plugin-prefixed form (`<plugin>:<agent>`, e.g. `analog-design-circuit:circuit-de
    `analog-architecture` → `analog-architecture-orchestrator` (re-budgets with the measured block
    parameters, then dispatch `circuit-design-orchestrator` to implement the new budget before re-validation);
    otherwise (default/absent) → `circuit-design-orchestrator`.
+   Every child prompt repeats the environment you were given (env setup, then `export
+   PATH="$HOME/.local/bin:$PATH"` so `wrap-tool` and `stage-done` resolve after a site env script
+   resets PATH; farm-only; output location) — a child cannot see your prompt.
 2. **Re-validation** — chosen by the producer (`created_by`): simulation →
    `circuit-simulation-orchestrator`; ams-verification → `ams-verification-orchestrator`;
    physical-verification → `physical-verification-orchestrator`; extraction →

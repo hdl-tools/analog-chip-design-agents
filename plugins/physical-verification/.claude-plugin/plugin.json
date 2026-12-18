@@ -1,13 +1,13 @@
 {
   "name": "analog-design-physical-verification",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "DRC, LVS, antenna/ERC and density/DFM sign-off against foundry decks",
   "author": {
-    "name": "chuanseng-ng",
-    "url": "https://github.com/chuanseng-ng"
+    "name": "hdl-tools",
+    "url": "https://github.com/hdl-tools"
   },
-  "homepage": "https://github.com/chuanseng-ng/analog-chip-design-agents",
-  "repository": "https://github.com/chuanseng-ng/analog-chip-design-agents",
+  "homepage": "https://github.com/hdl-tools/analog-chip-design-agents",
+  "repository": "https://github.com/hdl-tools/analog-chip-design-agents",
   "license": "MIT",
   "skills": [
     "./skills/physical-verification"

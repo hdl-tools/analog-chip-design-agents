@@ -78,3 +78,55 @@ def test_fix_request_verified_status_and_fix_class():
     fr = _validator().schema["$defs"]["fixRequest"]["properties"]
     assert "verified" in fr["status"]["enum"]
     assert fr["fix_class"]["enum"] == ["hygiene", "performance"]
+
+
+META_SKILL = REPO / "plugins" / "meta" / "skills" / "analog-pipeline-orchestration" / "SKILL.md"
+
+DEFAULT_CORNERS = {
+    "source": "default",
+    "process": ["tt", "ss", "ff", "sf", "fs"],
+    "mismatch": True,
+    "temp_c": [-40, 27, 125],
+    "voltage_pct": [-10, 0, 10],
+    "rc": [
+        {"process": "ss", "temp_c": 125, "rc_corners": ["cworst", "rcworst"]},
+        {"process": "ff", "temp_c": -40, "rc_corners": ["cbest", "rcbest"]},
+        {"process": "*", "temp_c": "*", "rc_corners": ["typical"]},
+    ],
+}
+DEFAULT_YIELD = {"source": "default", "target_sigma": 3, "mc_samples": 200, "mc_corners": "worst"}
+
+
+def _documented_constraints():
+    """The `"constraints": {...}` JSON block of the pipeline-orchestration skill."""
+    text = META_SKILL.read_text(encoding="utf-8")
+    start = text.index('"constraints": {')
+    end = text.index("```", start)
+    return json.loads("{" + text[start:end] + "}")["constraints"]
+
+
+def test_documented_defaults_match_policy():
+    c = _documented_constraints()
+    assert c["corners"] == DEFAULT_CORNERS
+    assert c["yield"] == DEFAULT_YIELD
+
+
+def test_default_policy_validates():
+    state = _state()
+    state["constraints"]["corners"] = DEFAULT_CORNERS
+    state["constraints"]["yield"] = DEFAULT_YIELD
+    errs = list(_validator().iter_errors(state))
+    assert not errs, [e.message for e in errs]
+
+
+@pytest.mark.parametrize("key,bad", [
+    ("corners", {"source": "guess"}),
+    ("corners", {"process": []}),
+    ("corners", {"rc": [{"process": "ss", "temp_c": 125}]}),
+    ("yield", {"mc_samples": 0}),
+    ("yield", {"mc_corners": "some"}),
+])
+def test_bad_corner_or_yield_rejected(key, bad):
+    state = _state()
+    state["constraints"][key] = bad
+    assert list(_validator().iter_errors(state))

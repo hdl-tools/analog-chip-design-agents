@@ -2,7 +2,7 @@
 
 > Planning document for an **analog / mixed-signal + RF chip-design** Claude Code
 > marketplace, modelled on the
-> [`digital-chip-design-agents`](https://github.com/chuanseng-ng/digital-chip-design-agents)
+> [`digital-chip-design-agents`](https://github.com/hdl-tools/digital-chip-design-agents)
 > reference repo.
 >
 > **Scope (agreed):** full analog/mixed-signal flow **with RF/mmWave emphasis** —
@@ -435,7 +435,7 @@ the shipped repo:
    split further.
 5. **Behavioral-modeling languages** — Verilog-A/AMS (OpenVAF/OSDI) first, with
    SystemVerilog RNM and VHDL-AMS also covered in the `behavioral-modeling` skill.
-6. **License & metadata** — MIT, with the `chuanseng-ng`
+6. **License & metadata** — MIT, with the `hdl-tools`
    `author`/`homepage`/`repository` convention across every `plugin.json`.
 7. **IDE export targets** — all four kept (Copilot / Gemini / OpenCode / Codex),
    generated at install time from the plugin SKILLs (`bin/install.mjs` and

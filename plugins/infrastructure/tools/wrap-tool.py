@@ -309,6 +309,8 @@ def _main():
     if not cmd:
         ap.error("missing -- <cmd> [args...]")
     tool = Path(cmd[0]).name
+    if tool == "f10" and "-b" not in cmd:
+        cmd.insert(1, "-b")
     pname, prof = resolve(load_profiles(), (a.profile or tool).lower(), cmd[1:])
     out = {"tool": tool, "profile": pname, "exit_code": 1, "status": "FAIL", "summary": {},
            "errors": [], "warnings": [], "raw_log": "", "job": None}

@@ -95,6 +95,9 @@ spec on the extracted netlist and opens any performance fix_request.
 - R/C accuracy within tolerance vs golden (where available)
 - Coupling complete for every listed sensitive net
 - PEX netlist assembles, name-maps to the schematic, and is simulatable within budget
+- One extracted netlist per RC corner that `constraints.corners.rc` needs (default: typical,
+  cworst, rcworst, cbest, rcbest), in `pex.netlists_by_rc`; any the PDK has no deck for listed
+  in `pex.rc_corners_missing`
 
 ## Stage Agent Output Format
 ```json
@@ -163,6 +166,8 @@ Domain fields to merge:
 {
   "pex": {
     "netlist": "<path>",
+    "netlists_by_rc": { "typical": "<path>" },
+    "rc_corners_missing": [],
     "r_count": null,
     "c_count": null,
     "coupling_caps": null,
@@ -174,6 +179,8 @@ Domain fields to merge:
 }
 ```
 `netlist_format`: target simulator syntax of `netlist` (e.g. `spectre`, `spice`, `adice`).
+`netlist` is the `typical` RC corner; `netlists_by_rc` maps every extracted RC corner name to its
+netlist, and `rc_corners_missing` lists the required RC corners the PDK has no deck for.
 `name_map`: path of the sanitised-name ↔ layout-name map (null when no rename was needed).
 `degradation` (advisory, never a fix_request): `{advisory: true, estimates: [{metric, corner,
 pre, post_est, delta_pct}], worst_nodes: [{net, c_f}]}`.
