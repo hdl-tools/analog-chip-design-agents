@@ -100,6 +100,9 @@ report PASS so the analog-pipeline-orchestrator can advance. If it still fails, 
 - Closed loop (when `constraints.closed_loop` is set): every (corner, N) row of
   `post_layout.closed_loop` — every corner × every N in `n_values`, on the extracted netlist —
   has `pass: true` (lock time, ripple, PM, power within `constraints.closed_loop`)
+- Tape-out gate: every stage in `pipeline_config.required_signoffs` (default: the full analog flow,
+  see the pipeline-orchestration skill) has a current `proceed` with evidence; `stage-done` refuses
+  `tapeout_signoff` otherwise. Escalate a missing one; never record it yourself
 - `tapeout_signoff` checkpoint approved (human gate)
 
 ## Opening a fix_request
