@@ -21,6 +21,13 @@
         "max_cross_domain_iterations": { "type": "integer", "minimum": 0 },
         "max_hygiene_iterations": { "type": "integer", "minimum": 0, "default": 3 },
         "checkpoints": { "type": "array", "items": { "type": "string" } },
+        "required_signoffs": {
+          "type": "array",
+          "description": "Tape-out gate: stages whose latest history entry must be a proceed before tapeout_signoff / pipeline_complete. Absent: tapeout_signoff uses the full analog flow.",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        },
         "compute": { "$ref": "#/$defs/compute" }
       }
     },

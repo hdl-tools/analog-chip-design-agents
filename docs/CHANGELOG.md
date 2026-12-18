@@ -16,6 +16,16 @@
 - The SPEC wins key by key; `spec_capture` tags `constraints.corners` / `yield` with
   `source: spec | default | mixed`. The schema (both copies) describes the new keys.
 
+### Added (tape-out gate)
+
+- **`pipeline_config.required_signoffs[]`.** `stage-done` refuses `tapeout_signoff --decision
+  proceed` unless the latest history entry of every listed stage is a `proceed`, with evidence
+  where the stage needs it. A later `escalate` re-opens a stage. When the key is absent, tape-out
+  uses the full analog flow (`architecture_signoff`, `design_review`, `sim_signoff`,
+  `layout_check`, `pv_signoff`, `pex_signoff`, `reliability_signoff`). `pipeline_complete`
+  applies the same check, including `tapeout_signoff`, when the list is set. The pipeline writes
+  the list at intake; shortening it needs the user's approval.
+
 ### Fixed (sign-off)
 
 - **Spec limits are the user's (G62).** `stage-done` freezes `constraints` at `spec_capture`
