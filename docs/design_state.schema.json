@@ -155,6 +155,29 @@
         "yield": { "type": "object" },
         "area_um2": { "type": "number" },
         "pdk": { "type": "string" },
+        "power_up": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Power-up / sequencing / POR / brown-out limits from the SPEC. Written by analog-architecture; read by circuit-simulation power_up, post-layout-signoff and ams-integration.",
+          "properties": {
+            "supplies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "ramp_s": { "type": "array", "items": { "$ref": "#/$defs/numOrNull" }, "minItems": 2, "maxItems": 2 }
+                }
+              }
+            },
+            "sequences": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
+            "startup_time_max_s": { "$ref": "#/$defs/numOrNull" },
+            "inrush_max_a": { "$ref": "#/$defs/numOrNull" },
+            "por": { "type": "object", "additionalProperties": true },
+            "brownout": { "type": "object", "additionalProperties": true }
+          }
+        },
         "closed_loop": {
           "type": "object",
           "additionalProperties": true,

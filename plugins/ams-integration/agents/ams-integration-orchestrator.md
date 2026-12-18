@@ -96,6 +96,7 @@ existing entry.
 
 ## Sign-off Criteria (all required)
 - Top-level LVS clean (`top_lvs_errors` = 0); chip-level AMS sim passes (`ams_sim_pass`)
+- Chip power-up passes every allowed supply sequence and ramp from 0 V (`power_up_pass`)
 - Connect modules 100% explicit (`connect_rule_errors` = 0); power intent consistent (`power_intent_pass`)
 - IO/ESD ring complete (`esd_ring_complete`); analog islands isolated (`island_isolation_pass`)
 - `integration_signoff` checkpoint approved (human gate)
@@ -199,6 +200,7 @@ Domain fields to merge:
     "power_intent_pass": false,
     "esd_ring_complete": false,
     "island_isolation_pass": false,
+    "power_up_pass": false,
     "signoff": false
   }
 }

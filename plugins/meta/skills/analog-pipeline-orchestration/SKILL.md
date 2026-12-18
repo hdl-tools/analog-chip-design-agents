@@ -245,7 +245,15 @@ skill as `design_state.schema.json` (validate state with it). See also
   },
   "parasitic_margin": { "node_cap_f": null, "speed_derate": null, "gain_derate_pct": null },
   "ground_domains": [],
-  "manufacturing_grid_um": null
+  "manufacturing_grid_um": null,
+  "power_up": {
+    "supplies": [{ "name": null, "ramp_s": [null, null] }],
+    "sequences": [],
+    "startup_time_max_s": null,
+    "inrush_max_a": null,
+    "por": { "vth_rise_v": null, "vth_fall_v": null, "hyst_min_v": null, "delay_s": [null, null] },
+    "brownout": { "vth_v": null, "filter_s": null }
+  }
 }
 ```
 
@@ -264,6 +272,12 @@ Writers and readers of the newer keys:
 - `ground_domains` (written by analog-architecture; read by circuit-design, custom-layout,
   physical-verification): array of
   `{ "name", "pins": ["<pin>"], "bulk_net", "isolation": "shared | substrate_cut | deep_nwell | triple_well" }`.
+- `power_up` (written by analog-architecture from the SPEC; read by circuit-simulation
+  `power_up`, post-layout-signoff and ams-integration): supply ramp ranges, allowed power-up /
+  power-down orders (`sequences`: each an ordered list of supply names), start-up time and inrush
+  limits, POR thresholds / hysteresis / delay and brown-out threshold / filter. Absent keys leave
+  ramps at 1 µs and 10 ms and allow every order; absent POR or brown-out thresholds on a block
+  that has one are a `spec_gap`. Every power-up run starts from 0 V, never a DC operating point.
 - `manufacturing_grid_um` (read by circuit-design): every W/L/R/C drawn dimension is snapped
   to this grid before netlisting.
 

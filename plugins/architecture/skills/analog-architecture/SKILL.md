@@ -70,6 +70,11 @@ and does not require a `pdk`.
 5. Flag any spec that is null but required for budgeting as a `spec_gap` escalation candidate — do not invent a missing top-level target.
 5a. Record spec semantics with each target: whether it is a **min** or **max** limit (a guaranteed bound over the stated conditions and corners) or only **typ** (nominal corner, informative; never a sign-off gate), and the conditions it holds under (load, temperature range, supply range, source/load impedance, bandwidth). Downstream sign-off checks a min/max limit at every corner within those conditions; a typ-only number with no limit is a `spec_gap` if a block must be signed off against it.
 6. PLL / any feedback loop: capture `constraints.closed_loop` = `{f_ref_hz, n_values, lock_time_max_s, lock_window_ppm, ripple_max_v, pm_min_deg, power_max_w}` from the spec (`pm_min_deg` default 50 when the spec is silent, noted). `n_values` lists **every** divide ratio the block must support. Do not invent a different key.
+6b. Power-up: capture `constraints.power_up` from the SPEC: each supply's ramp-time range, the
+   allowed power-up and power-down orders, the start-up time limit, POR rising/falling thresholds,
+   hysteresis and delay, brown-out threshold and filter time, and the inrush limit. Leave a key
+   the SPEC does not give absent; the simulation default then applies to ramps and orders only.
+   A block with a POR or brown-out detector whose SPEC gives no thresholds is a `spec_gap`.
 7. Ground / supply domains: from the pin list, record one `constraints.ground_domains` entry per ground domain `{name, pins, bulk_net, isolation}`. Separate grounds (e.g. an analog and a digital ground) on one common substrate need an isolation other than `shared` (`substrate_cut`, `deep_nwell` or `triple_well`, whichever the process offers) unless the spec says they are tied; otherwise LVS stamps the whole substrate with one ground and fails.
 
 ### QoR Metrics to Evaluate
