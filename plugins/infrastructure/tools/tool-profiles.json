@@ -36,6 +36,7 @@
   "calibre": {
     "extends": "generic",
     "class": "pv",
+    "errors": "^\\s*(ERROR|FATAL)\\s*:|\\bError:(?! No \\.transcript file found)",
     "ints": {"results": "(?i)TOTAL (?:DRC )?RESULTS GENERATED\\s*[=:]\\s*(\\d+)", "rulechecks_executed": "(?i)TOTAL RULECHECKS EXECUTED\\s*[=:]\\s*(\\d+)"},
     "bools": {"lvs_incorrect": "\\bINCORRECT\\b"},
     "fail_if_true": ["lvs_incorrect"],

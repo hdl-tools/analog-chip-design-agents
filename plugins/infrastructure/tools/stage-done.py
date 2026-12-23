@@ -253,6 +253,10 @@ def check_evidence(files, metrics):
         rc = ev.get("exit_code")
         name = (ev.get("profile") or ev.get("tool") or "generic").lower()
         pname, prof = wrap.resolve(profiles, name, [])
+        if pname == "generic" and ev.get("tool") in wrap.SHELLS:
+            bad.append(f"{f}: {ev.get('tool')} launcher parsed with the generic profile, so the tool's own "
+                       "errors were never checked: re-run with wrap-tool --profile <tool>")
+            continue
         text = Path(log).read_text(errors="replace")
         rep = ev.get("report")
         if rep and Path(rep).is_file():

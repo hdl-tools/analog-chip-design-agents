@@ -212,6 +212,22 @@ def test_queue_by_tool_name_before_class(tmp_path):
     assert _run(["--check"], tmp_path, [tmp_path])[1]["ok"]
 
 
+def test_calibre_ignores_rule_echo_and_pvmgr_transcript_notice(tmp_path):
+    _exe(tmp_path, "calibre", "echo 'ERROR = INT BAD_EDGE <= 0.24 ABUT < 90 REGION'\n"
+         "echo 'Error: No .transcript file found in directory pv/drc'\n"
+         "echo 'TOTAL RULECHECKS EXECUTED = 1333'; echo 'TOTAL DRC RESULTS GENERATED = 0'\n")
+    res, out = _run(["--", "calibre", "-drc", "x"], tmp_path, [tmp_path])
+    assert out["status"] == "PASS", out
+    _exe(tmp_path, "calibre", "echo 'ERROR: layer M9 not defined'\n"
+         "echo 'TOTAL RULECHECKS EXECUTED = 1333'; echo 'TOTAL DRC RESULTS GENERATED = 0'\n")
+    assert _run(["--", "calibre", "-drc", "x"], tmp_path, [tmp_path])[1]["status"] == "FAIL"
+
+
+def test_shell_launcher_without_profile_is_not_evidence(tmp_path):
+    res, out = _run(["--", "bash", "-c", "echo done"], tmp_path)
+    assert out["status"] == "WARN" and "generic profile" in out["warnings"][0], out
+
+
 def _stage_done(args, cwd, mem):
     if "--confidence" not in args and "--verify" not in args:
         args = [*args, "--confidence", "high"]
@@ -356,6 +372,8 @@ def test_stage_done_rebudget_ordering_and_sim_evidence(tmp_path):
     st["sim"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert sd(sim, "sim_signoff") == 3  # no evidence
+    shell_ev = _run(["--", "bash", "-c", "echo pm_deg = 55"], tmp_path)[1]["summary_json"]
+    assert sd(sim, "sim_signoff", "--evidence", shell_ev) == 3  # generic-parsed launcher
     assert sd(sim, "sim_signoff", "--evidence", ev) == 0
 
 
