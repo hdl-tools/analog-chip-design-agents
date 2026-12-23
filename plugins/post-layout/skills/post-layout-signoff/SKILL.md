@@ -62,6 +62,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 1. Assemble the post-layout testbench around the PEX netlist from `design_state.pex.netlist`, reusing the pre-layout `.measure` testbench so specs compare like-for-like.
 2. Confirm device/net names map between the PEX netlist and the testbench; resolve any unmapped probes.
 3. Include the PDK model corners and the sign-off corner set from `constraints.corners`.
+4. A derived netlist (MOR-reduced SPEF, back-annotated LCKT) is valid only for the extraction it came from: record its source path and sha256 next to it and rebuild it whenever `pex.netlist` changes; never load a reduced netlist whose recorded source hash differs from the current `pex.netlist`.
 
 ### QoR Metrics to Evaluate
 - PEX netlist + testbench assemble and name-map

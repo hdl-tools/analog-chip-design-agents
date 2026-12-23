@@ -102,7 +102,9 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 7. Apply `design_state.constraints.parasitic_margin` before sign-off: add `node_cap_f` to
    every high-speed / high-impedance node (ring/VCO stages, outputs, loop-filter and bias
    nodes) in the pre-layout testbench, or meet speed specs at `speed_derate` × the required
-   speed, and gain specs with `gain_derate_pct` margin. Minimum-cap sizing that passes only
+   speed, and gain specs with `gain_derate_pct` margin. Oscillator, ring and divider stages
+   need **both**: `node_cap_f` on each stage node and range at `speed_derate` (a ring sized
+   at 5 fF/node has extracted at 19–27 fF/node and lost 1.6× in frequency). Minimum-cap sizing that passes only
    without the margin is a fail. If the key is absent, record a WARN.
 8. Phase margin of any feedback loop must come from a loop model with **every** pole,
    including bias-mirror / V2I poles inside a VCO and the loop-filter poles — not a
