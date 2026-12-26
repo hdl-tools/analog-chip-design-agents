@@ -49,15 +49,15 @@ signed off when it is both **accurate** (vs a SPICE reference) and **faster** th
 - **OpenVAF** (`openvaf`) — Verilog-A → OSDI compiler for ngspice / Xyce; the primary path
 - **ADMS** (`admsXml`) — legacy Verilog-A → C model generation
 - **ngspice** (`ngspice`) / **Xyce** (`Xyce`) — OSDI loading + model-vs-SPICE co-sim
-- **SystemVerilog RNM** (`nettype`/`wreal`) via **Verilator** (`verilator`) / **Icarus** (`iverilog`)
+- **Real-valued SystemVerilog behavioral models** via **Verilator** (`verilator`, `real` ports/variables — note: Verilator does **not** support IEEE 1800 `nettype` user-defined resolution functions or `wreal`) / **Icarus** (`iverilog`, partial `wreal` only, no full SV-RNM `nettype`/UDN); full SV-RNM `nettype` requires a proprietary AMS simulator below
 - **Hdl21 + VLSIR** (`python -m hdl21`) — programmatic (Python) analog HDL
 - **GHDL-AMS** (`ghdl`) — limited VHDL-AMS support
 
 ### Proprietary (detect-only — never installed)
-- **Cadence AMS Designer / Xcelium AMS** (`xrun`) — Verilog-AMS / Verilog-A reference
+- **Cadence AMS Designer / Xcelium AMS** (`xrun`) — Verilog-AMS / Verilog-A / full SV-RNM (`nettype`/`wreal`) reference
 - **Spectre Verilog-A** (`spectre`) — Verilog-A in Spectre
-- **Synopsys VCS-AMS / CustomSim** (`vcs`) — AMS co-sim
-- **Siemens Symphony / Symphony Pro** — AMS simulation
+- **Synopsys VCS-AMS / CustomSim** (`vcs`) — AMS co-sim + full SV-RNM (`nettype`/`wreal`)
+- **Siemens Symphony / Symphony Pro** — AMS simulation + full SV-RNM (`nettype`/`wreal`)
 
 ---
 

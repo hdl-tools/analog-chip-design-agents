@@ -11,15 +11,17 @@ PYEOF
   exit 1
 fi
 
-LOG=$(mktemp "${TMPDIR:-/tmp}/magic.XXXXXX")
+LOG_DIR="${WRAP_LOG_DIR:-${TMPDIR:-/tmp}}"
+mkdir -p "$LOG_DIR"
+LOG=$(mktemp "$LOG_DIR/magic.XXXXXX")
 set +e
 "$TOOL" "$@" >"$LOG" 2>&1
 EXIT_CODE=$?
 set -e
 
 python3 - "$LOG" "$EXIT_CODE" <<'PYEOF'
-import json, re, sys
-log_path, exit_code = sys.argv[1], int(sys.argv[2])
+import json, os, re, sys
+log_path, exit_code = os.path.abspath(sys.argv[1]), int(sys.argv[2])
 with open(log_path, encoding='utf-8', errors='replace') as f:
     text = f.read()
 # DRC count lines ("Total DRC errors found: 12", "12 DRC errors", "Cell top has 12 error tiles")
@@ -35,7 +37,13 @@ if drc is None and re.search(r'\bdrc\b', text, re.I):
     warnings.append("DRC ran but no DRC error count was found")
 summary = {"drc_violations": drc, "error_count": len(errors), "warning_count": len(warnings)}
 status = "FAIL" if exit_code != 0 or errors or (drc and drc > 0) else ("WARN" if warnings else "PASS")
-print(json.dumps({"tool":"magic","exit_code":exit_code,"status":status,"summary":summary,
-                  "errors":errors[:10],"warnings":warnings[:10],"raw_log":log_path}, indent=2))
+summary_json = log_path + ".json"
+payload = {"tool": "magic", "profile": "magic", "exit_code": exit_code, "status": status,
+           "summary": summary, "errors": errors[:10], "warnings": warnings[:10],
+           "raw_log": log_path, "summary_json": summary_json}
+text_out = json.dumps(payload, indent=2)
+with open(summary_json, "w", encoding="utf-8") as sf:
+    sf.write(text_out)
+print(text_out)
 PYEOF
 exit $EXIT_CODE

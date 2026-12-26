@@ -38,9 +38,8 @@ ip_qualification → top_assembly → boundary_connect_rules → chip_level_ams_
 
 ### MCP Preference
 1. **`ngspice-session` MCP** (Tier-2) — load the top netlist once, then run repeated AMS/`.measure` scenarios.
-2. **`magic` / `netgen` session MCP** (Tier-2) — iterative top-level LVS.
-3. **`ngspice` / `xyce` / `klayout` batch MCP** (Tier-1) — one-shot AMS analyses and DRC/LVS decks.
-4. **Wrapper / direct** — `wrap-ngspice.sh` / `wrap-xyce.sh` / `wrap-magic.sh` / `wrap-netgen.sh` / `wrap-klayout.sh` then direct (raw logs consume context).
+2. **`ngspice` / `xyce` / `magic` / `netgen` / `klayout` batch MCP** (Tier-1) — one-shot AMS analyses, top-level LVS, and DRC/LVS decks (each emits `summary_json` for `stage-done --evidence`).
+3. **Wrapper / direct** — `wrap-tool` (or `wrap-ngspice.sh` / `wrap-xyce.sh` / `wrap-magic.sh` / `wrap-netgen.sh` / `wrap-klayout.sh`) then direct (raw logs consume context).
 Large chip-level AMS / Monte-Carlo via Bash + Xyce; read the summary file, not raw logs.
 
 ## Compute

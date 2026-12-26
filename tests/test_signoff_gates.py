@@ -472,3 +472,290 @@ def test_integration_signoff_passes_with_clean_chip_pv(tmp_path):
 def test_integration_signoff_refused(tmp_path, ams, constraints, why):
     res, out = _integration(tmp_path, ams, constraints)
     assert res.returncode == 3 and any(why in u for u in out["unmet_signoff"]), out
+
+
+# ---- P0-1: direction-aware spec_loosened, multi-corner evidence, analog/RF/MC/PV & staleness ----
+
+def test_spec_loosened_catches_analog_rf_keys_deletion_and_no_spec_capture(tmp_path):
+    """Direction-aware spec freeze catches loosening on specs without 'min'/'max' in their name,
+    catches key removal/nulling, and freezes on the first proceed even without spec_capture."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    f = tmp_path / "design_state.json"
+    base = {"format_version": "1.0",
+            "constraints": {"specs": {"dc_gain_db": 60, "power_mw": 2.0, "phase_margin_deg": 60},
+                            "rf_specs": {"nf_db": 2.5, "gain_db": 18, "iip3_dbm": -5}}}
+    f.write_text(json.dumps(base))
+
+    def sd(stage):
+        return _stage_done(["--agent", "circuit-design-orchestrator", "--stage", stage,
+                            "--decision", "proceed"], tmp_path, mem)
+
+    # First proceed (starting directly at topology_selection, no spec_capture) freezes constraints.
+    assert sd("topology_selection")[0].returncode == 0
+    # Tightening is allowed: dc_gain_db 60 -> 65, power_mw 2.0 -> 1.5, nf_db 2.5 -> 2.0
+    st = json.loads(f.read_text())
+    st["constraints"]["specs"]["dc_gain_db"] = 65
+    st["constraints"]["specs"]["power_mw"] = 1.5
+    st["constraints"]["rf_specs"]["nf_db"] = 2.0
+    f.write_text(json.dumps(st))
+    assert sd("biasing")[0].returncode == 0
+
+    # Loosening a higher-is-better spec without "min" in its name (dc_gain_db 60 -> 50) must fail.
+    st = json.loads(f.read_text())
+    st["constraints"]["specs"]["dc_gain_db"] = 50
+    f.write_text(json.dumps(st))
+    res, out = sd("biasing")
+    assert res.returncode == 3 and any("dc_gain_db" in u for u in out["unmet_signoff"]), out
+
+    # Loosening a lower-is-better spec without "max" in its name (nf_db 2.5 -> 3.2) must fail.
+    st["constraints"]["specs"]["dc_gain_db"] = 60
+    st["constraints"]["rf_specs"]["nf_db"] = 3.2
+    f.write_text(json.dumps(st))
+    res, out = sd("biasing")
+    assert res.returncode == 3 and any("nf_db" in u for u in out["unmet_signoff"]), out
+
+    # Deleting / nulling a frozen spec key must fail.
+    st["constraints"]["rf_specs"]["nf_db"] = 2.5
+    st["constraints"]["specs"]["power_mw"] = None
+    f.write_text(json.dumps(st))
+    res, out = sd("biasing")
+    assert res.returncode == 3 and any("power_mw" in u for u in out["unmet_signoff"]), out
+
+
+def test_multicorner_evidence_checks_worst_case(tmp_path):
+    """Multiple corner evidence files measuring the same metric aggregate to worst-case,
+    allowing the worst corner metric and refusing a cherry-picked better corner."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    (tmp_path / "design_state.json").write_text(json.dumps({"format_version": "1.0"}))
+    ev1 = str(_evidence(tmp_path, "pm_deg = 68\nnf_db = 2.1"))
+    ev2 = str(_evidence(tmp_path, "pm_deg = 52\nnf_db = 2.8"))
+    base = ["--agent", "circuit-simulation-orchestrator", "--stage", "sim_signoff",
+            "--decision", "proceed", "--evidence", ev1, ev2]
+    # Cherry-picking the better corner (68 instead of 52, or 2.1 instead of 2.8) must be refused.
+    res, out = _stage_done(base + ["--metrics", '{"pm_deg": 68, "nf_db": 2.8}'], tmp_path, mem)
+    assert res.returncode == 3 and any("pm_deg" in u for u in out["unmet_signoff"]), out
+    res, out = _stage_done(base + ["--metrics", '{"pm_deg": 52, "nf_db": 2.1}'], tmp_path, mem)
+    assert res.returncode == 3 and any("nf_db" in u for u in out["unmet_signoff"]), out
+    # Reporting the true worst-case across corners (min pm_deg = 52, max nf_db = 2.8) passes.
+    res, out = _stage_done(base + ["--metrics", '{"pm_deg": 52, "nf_db": 2.8}'], tmp_path, mem)
+    assert res.returncode == 0, out
+
+
+def test_general_analog_specs_and_yield_gated(tmp_path):
+    """sim_signoff / tapeout_signoff enforce constraints.specs and constraints.yield."""
+    specs = {"dc_gain_db": 60, "phase_margin_deg": 60, "power_mw": 2.0}
+    yld = {"target_sigma": 3.0, "mc_samples": 200}
+    good_sim = {"worst_gain_db": 64, "worst_pm_deg": 62, "power_mw": 1.6,
+                "mc_yield_sigma": 3.4, "mc_samples": 200, "failing_corners": 0}
+    # Passing case
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"specs": specs, "yield": yld}, "sim": good_sim})
+    assert res.returncode == 0, out
+    # Failing PM (< 60)
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"specs": specs, "yield": yld},
+                         "sim": {**good_sim, "worst_pm_deg": 51}})
+    assert res.returncode == 3 and any("phase_margin_deg" in u for u in out["unmet_signoff"]), out
+    # Failing power (> 2.0)
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"specs": specs, "yield": yld},
+                         "sim": {**good_sim, "power_mw": 2.4}})
+    assert res.returncode == 3 and any("power_mw" in u for u in out["unmet_signoff"]), out
+    # Failing MC sigma (< 3.0) and MC sample count (< 200)
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"specs": specs, "yield": yld},
+                         "sim": {**good_sim, "mc_yield_sigma": 2.4, "mc_samples": 50}})
+    assert res.returncode == 3
+    assert any("mc_yield_sigma" in u for u in out["unmet_signoff"]), out
+    assert any("mc_samples" in u for u in out["unmet_signoff"]), out
+    # Failing corners > 0
+    res, out = _signoff(tmp_path, "sim_signoff",
+                        {"constraints": {"specs": specs, "yield": yld},
+                         "sim": {**good_sim, "failing_corners": 2}})
+    assert res.returncode == 3 and any("failing_corners" in u for u in out["unmet_signoff"]), out
+
+
+def test_rf_specs_gated_at_rf_signoff(tmp_path):
+    """rf_signoff enforces constraints.rf_specs against design_state.rf / --metrics."""
+    rf_specs = {"nf_db": 2.5, "gain_db": 18, "s11_db_max": -10}
+    good_rf = {"nf_db": 2.2, "gain_db": 19.5, "s11_db": -12.5}
+    res, out = _signoff(tmp_path, "rf_signoff",
+                        {"constraints": {"rf_specs": rf_specs}, "rf": good_rf},
+                        agent="rf-design-orchestrator")
+    assert res.returncode == 0, out
+    res, out = _signoff(tmp_path, "rf_signoff",
+                        {"constraints": {"rf_specs": rf_specs}, "rf": {**good_rf, "nf_db": 2.9}},
+                        agent="rf-design-orchestrator")
+    assert res.returncode == 3 and any("nf_db" in u for u in out["unmet_signoff"]), out
+
+
+def test_pv_signoff_checks_violations_and_requires_drc_and_lvs_evidence(tmp_path):
+    """When physical_verification is present, pv_signoff requires 0 DRC/LVS/antenna violations
+    and evidence covering both DRC and LVS."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _exe(bindir, "calibre", 'if [[ "$1" == "-lvs" ]]; then echo "OVERALL COMPARISON RESULTS"; echo "   CORRECT"; else echo "--- TOTAL RULECHECKS EXECUTED = 40"; echo "--- TOTAL RESULTS GENERATED = 0 (0)"; fi\n')
+    _, drc_ev = _run(["--", "calibre", "-drc", "r.tvf"], tmp_path, [bindir])
+    _, lvs_ev = _run(["--", "calibre", "-lvs", "r.tvf"], tmp_path, [bindir])
+
+    st = {"format_version": "1.0",
+          "physical_verification": {"drc_violations": 0, "lvs_errors": 0, "antenna_violations": 0,
+                                    "density_disposition": "pass"}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    base = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed"]
+    # DRC evidence alone without LVS evidence must be refused
+    res, out = _stage_done(base + ["--evidence", drc_ev["summary_json"]], tmp_path, mem)
+    assert res.returncode == 3 and any("LVS" in u for u in out["unmet_signoff"]), out
+    # Non-zero violation count must be refused even with clean evidence
+    st["physical_verification"]["antenna_violations"] = 1
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done(base + ["--evidence", drc_ev["summary_json"], lvs_ev["summary_json"]], tmp_path, mem)
+    assert res.returncode == 3 and any("antenna_violations" in u for u in out["unmet_signoff"]), out
+    # Clean counts + both DRC and LVS evidence passes
+    st["physical_verification"]["antenna_violations"] = 0
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done(base + ["--evidence", drc_ev["summary_json"], lvs_ev["summary_json"]], tmp_path, mem)
+    assert res.returncode == 0, out
+
+
+def test_tapeout_refuses_stale_downstream_signoff_after_upstream_rerun(tmp_path):
+    """If design_review or layout_check re-runs after pv_signoff/pex_signoff, those older
+    downstream sign-offs are stale and must block tapeout_signoff."""
+    req = ["design_review", "layout_check", "pv_signoff", "pex_signoff", "tapeout_signoff"]
+    stale_hist = [
+        _h("design_review", evidence=False),
+        _h("layout_check", evidence=False),
+        _h("pv_signoff"),
+        _h("pex_signoff"),
+        _h("design_review", evidence=False),  # schematic changed after layout/PV/PEX!
+    ]
+    res, out = _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": req}, "history": stale_hist})
+    assert res.returncode == 3 and any("stale" in u for u in out["unmet_signoff"]), out
+
+
+def test_metrics_cannot_mask_failing_design_state_and_negative_offset_fails(tmp_path):
+    """Passing optimistic --metrics must never hide failing design_state values; negative offset_mv
+    exceeding offset_mv_max in magnitude must fail."""
+    specs = {"phase_margin_deg": 60, "offset_mv_max": 5.0}
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    ev = str(_evidence(tmp_path, "PM_DEG = 65"))
+    # sim has failing worst_pm_deg=48 and failing_corners=2; passing --metrics must NOT mask them
+    st = {"format_version": "1.0", "constraints": {"specs": specs},
+          "sim": {"worst_pm_deg": 48, "offset_mv": 2.0, "failing_corners": 2}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done([
+        "--agent", "circuit-simulation-orchestrator", "--stage", "sim_signoff",
+        "--decision", "proceed", "--evidence", ev,
+        "--metrics", '{"worst_pm_deg": 65, "failing_corners": 0}',
+    ], tmp_path, mem)
+    assert res.returncode == 3
+    assert any("phase_margin_deg" in u for u in out["unmet_signoff"]), out
+    assert any("failing_corners" in u for u in out["unmet_signoff"]), out
+
+    # Negative offset_mv = -8.0 must fail offset_mv_max = 5.0
+    st["sim"] = {"worst_pm_deg": 65, "offset_mv": -8.0, "failing_corners": 0}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done([
+        "--agent", "circuit-simulation-orchestrator", "--stage", "sim_signoff",
+        "--decision", "proceed", "--evidence", ev,
+    ], tmp_path, mem)
+    assert res.returncode == 3 and any("offset_mv_max" in u for u in out["unmet_signoff"]), out
+
+
+def test_klayout_lvs_only_and_empty_pv_and_failing_magic_summary_refused(tmp_path):
+    """KLayout LVS-only evidence must not satisfy DRC; empty physical_verification: {} must not
+    bypass pv_gate; failing wrap-magic.sh summary must never be upgraded to PASS."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _exe(bindir, "klayout", 'echo "Congratulations! Netlists match."\n')
+    _, kl_lvs = _run(["--", "klayout", "-b", "-r", "lvs.lylvs"], tmp_path, [bindir])
+    st = {"format_version": "1.0",
+          "physical_verification": {"drc_violations": 0, "lvs_errors": 0, "antenna_violations": 0}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    base = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed"]
+    # KLayout LVS-only must fail missing DRC evidence
+    res, out = _stage_done(base + ["--evidence", kl_lvs["summary_json"]], tmp_path, mem)
+    assert res.returncode == 3 and any("missing DRC" in u for u in out["unmet_signoff"]), out
+
+    # Empty physical_verification: {} must NOT bypass pv_gate
+    st["physical_verification"] = {}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    res, out = _stage_done(base + ["--evidence", kl_lvs["summary_json"]], tmp_path, mem)
+    assert res.returncode == 3 and any("drc_violations" in u for u in out["unmet_signoff"]), out
+
+    # Failing wrap-magic.sh summary ("12 DRC errors", exit 0) must be refused by stage-done --evidence
+    _, magic_fail = _sh_wrapper("magic", 'echo "12 DRC errors"\n', tmp_path)
+    assert magic_fail["status"] == "FAIL" and magic_fail.get("summary_json")
+    (tmp_path / "design_state.json").write_text(json.dumps({"format_version": "1.0"}))
+    res, out = _stage_done(base + ["--evidence", magic_fail["summary_json"]], tmp_path, mem)
+    assert res.returncode == 3, out
+
+
+def test_metric_direction_avoids_substring_false_positives_and_handles_uppercase(tmp_path):
+    """'vdd_nominal' / 'timing_margin_ps' must not match 'min'; uppercase SPICE measures like
+    PM_DEG must aggregate worst-case across multiple corner logs."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    f = tmp_path / "design_state.json"
+    st = {"format_version": "1.0",
+          "constraints": {"supply": {"vdd_nominal": 1.8}, "specs": {"phase_margin_deg": 60}}}
+    f.write_text(json.dumps(st))
+    assert _stage_done(["--agent", "a", "--stage", "spec_capture", "--decision", "proceed"],
+                       tmp_path, mem)[0].returncode == 0
+    # Changing vdd_nominal (not a min/max limit) must not trigger false 'min' substring match
+    st = json.loads(f.read_text())
+    st["constraints"]["supply"]["vdd_nominal"] = 1.75
+    f.write_text(json.dumps(st))
+    assert _stage_done(["--agent", "a", "--stage", "biasing", "--decision", "proceed"],
+                       tmp_path, mem)[0].returncode == 0
+
+    # Uppercase SPICE .measure PM_DEG across two corners must enforce worst-case (min)
+    ev1 = str(_evidence(tmp_path, "PM_DEG = 70"))
+    ev2 = str(_evidence(tmp_path, "PM_DEG = 61"))
+    (tmp_path / "design_state.json").write_text(json.dumps({"format_version": "1.0"}))
+    base = ["--agent", "circuit-simulation-orchestrator", "--stage", "sim_signoff",
+            "--decision", "proceed", "--evidence", ev1, ev2]
+    res, out = _stage_done(base + ["--metrics", '{"PM_DEG": 70}'], tmp_path, mem)
+    assert res.returncode == 3, out
+    res, out = _stage_done(base + ["--metrics", '{"PM_DEG": 61}'], tmp_path, mem)
+    assert res.returncode == 0, out
+
+
+def test_stale_check_catches_unlisted_upstream_rerun_and_architecture_rerun(tmp_path):
+    """Even when design_review or architecture_signoff is omitted from required_signoffs,
+    re-running it after pv_signoff/pex_signoff must invalidate downstream sign-offs."""
+    req = ["pv_signoff", "pex_signoff", "tapeout_signoff"]
+    hist = [_h("pv_signoff"), _h("pex_signoff"), _h("design_review", evidence=False)]
+    res, out = _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": req}, "history": hist})
+    assert res.returncode == 3 and any("stale" in u for u in out["unmet_signoff"]), out
+
+    hist2 = [_h("pv_signoff"), _h("pex_signoff"), _h("architecture_signoff", evidence=False)]
+    res, out = _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": req}, "history": hist2})
+    assert res.returncode == 3 and any("stale" in u for u in out["unmet_signoff"]), out
+
+
+def test_spec_loosened_catches_boolean_converter_relaxation(tmp_path):
+    """Flipping no_missing_codes or monotonic from True to False after freeze must be refused."""
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    f = tmp_path / "design_state.json"
+    st = {"format_version": "1.0",
+          "constraints": {"converter": {"no_missing_codes": True, "monotonic": True}}}
+    f.write_text(json.dumps(st))
+    assert _stage_done(["--agent", "a", "--stage", "spec_capture", "--decision", "proceed"],
+                       tmp_path, mem)[0].returncode == 0
+    st = json.loads(f.read_text())
+    st["constraints"]["converter"]["no_missing_codes"] = False
+    f.write_text(json.dumps(st))
+    res, out = _stage_done(["--agent", "a", "--stage", "biasing", "--decision", "proceed"],
+                           tmp_path, mem)
+    assert res.returncode == 3 and any("no_missing_codes" in u for u in out["unmet_signoff"]), out
+
+

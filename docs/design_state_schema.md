@@ -52,6 +52,10 @@ documented per-skill defaults when a key is absent.
   "format_version": "1.0",
   "constraints": {
     "supply":   { "vdd_v": 1.8, "vss_v": 0.0 },
+    "supplies": [                       // optional: multi-rail AMS supplies with independent tolerances
+      { "name": "avdd", "vdd_v": 1.8, "vss_v": 0.0, "voltage_pct": [-5, 0, 5] },
+      { "name": "dvdd", "vdd_v": 1.2, "vss_v": 0.0, "voltage_pct": [-10, 0, 10] }
+    ],
 
     "specs": {                          // analog block specs (per top-level block)
       "dc_gain_db": 60,
@@ -100,7 +104,7 @@ documented per-skill defaults when a key is absent.
       "lock_window_ppm": 1000, "ripple_max_v": 5e-3, "pm_min_deg": 50, "power_max_w": 1.5e-3
     },
     "parasitic_margin": {               // pre-layout guard-band; architecture sets, circuit/sim must pass with it
-      "node_cap_f": 1e-14, "speed_derate": 0.7, "gain_derate_pct": null
+      "node_cap_f": 5e-15, "speed_derate": 1.5, "gain_derate_pct": 10   // speed_derate >= 1: design pre-layout to speed_derate * required speed
     },
     "ground_domains": [                 // architecture sets; circuit, layout, PV use
       { "name": "analog", "pins": ["avss"], "bulk_net": "avss",
@@ -133,8 +137,7 @@ documented per-skill defaults when a key is absent.
 - **Default corner set and Monte Carlo policy** (when the SPEC is silent; the SPEC wins key by key):
   - PVT: process TT/SS/FF/SF/FS × −40/27/125 °C × supply −10/0/+10 %.
   - RC (post-layout): SS-hot with Cworst and RCworst, FF-cold with Cbest and RCbest, every other point with typical.
-  - Monte Carlo: ≥ 200 samples at the worst corner of each spec; a spec passes when mean − 3σ (min limit) or
-    mean + 3σ (max limit) meets it.
+  - Monte Carlo: ≥ 200 samples — mismatch-only at each spec's limiting extreme PVT corner, and/or global process + local mismatch centered on `tt` across V/T extremes (never stack global process MC onto SS/FF corners). Pass rule: mean ∓ 3σ for Gaussian metrics, empirical quantile / binomial bounds for skewed/extreme-value metrics (e.g. `max |INL|`, lock time).
 
   The pipeline-orchestration skill defines it (§Default sign-off corner set and Monte Carlo policy).
 

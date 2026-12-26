@@ -46,14 +46,14 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 ## Supported EDA Tools
 
 ### Open-Source
-- **cocotb** (`python -m cocotb`) + **ngspice** / **Xyce** — analog-digital co-simulation harness
-- **Verilator** (`verilator`) / **Icarus** (`iverilog`) — digital + RNM regression
-- **Xyce** (`Xyce`) — mixed-signal SPICE for the analog side
+- **ngspice XSPICE `d_cosim` + Verilator** (`ngspice`, `verilator`) — compiled Verilator shared-library digital block co-simulated inside ngspice transient (note: `cocotb` has no native VPI/VHPI bridge directly into ngspice)
+- **Xyce** (`Xyce`) — mixed-signal SPICE / PyMS co-simulation for the analog side
+- **cocotb** (`python -m cocotb`) + **Verilator** (`verilator`) / **Icarus** (`iverilog`) — digital + real-valued behavioral / RNM regression harness and scoreboards (note: Verilator supports `real` ports/variables, not IEEE 1800 `nettype`/UDN; Icarus has partial `wreal` only)
 
 ### Proprietary (detect-only — never installed)
-- **Cadence Xcelium AMS / AMS Designer** (`xrun`) — AMS co-sim + coverage
+- **Cadence Xcelium AMS / AMS Designer** (`xrun`) — AMS co-sim + full SV-RNM + coverage
 - **Spectre AMS** (`spectre`) — analog engine for AMS
-- **Synopsys VCS-AMS / CustomSim** (`vcs`) — AMS co-sim
+- **Synopsys VCS-AMS / CustomSim** (`vcs`) — AMS co-sim + full SV-RNM
 - **Siemens Symphony + QuestaSim** — AMS + digital co-sim
 - **AFS-driven co-sim** (`afs`) — fast-SPICE analog engine
 
@@ -62,8 +62,8 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 ## Stage: ams_testbench
 
 ### Domain Rules
-1. Build the mixed-signal testbench around the DUT: instantiate the analog block (SPICE netlist from `design_state.circuit.netlist` or the behavioral model from `design_state.modeling`), the digital control, and the cocotb driver/monitor harness over ngspice/Xyce co-sim.
-2. Define the functional intent as checkable assertions/scoreboards (cocotb coroutines) — every spec the AMS sim verifies must map to a pass/fail check, never a waveform eyeball.
+1. Build the mixed-signal testbench around the DUT: instantiate the analog block (SPICE netlist from `design_state.circuit.netlist` or the behavioral model from `design_state.modeling`), the digital control, and the co-sim harness (open-source: ngspice XSPICE `d_cosim` + Verilator or Xyce mixed-signal for analog↔digital co-sim, and cocotb + Verilator/Icarus for digital/real-valued behavioral regression; proprietary: Xcelium/VCS/Symphony AMS).
+2. Define the functional intent as checkable assertions/scoreboards (cocotb coroutines or SystemVerilog assertions / SPICE `.measure` checks) — every spec the AMS sim verifies must map to a pass/fail check, never a waveform eyeball.
 3. Parameterise stimulus for corner/supply sweeps; seed randomisation deterministically for reproducible regressions.
 
 ### QoR Metrics to Evaluate
@@ -79,7 +79,7 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 | DUT won't instantiate in harness | Reconcile port order / connect natures with the model/netlist |
 
 ### Output Required
-- Mixed-signal testbench + cocotb driver/monitor harness
+- Mixed-signal testbench + co-sim / cocotb driver-monitor harness
 - Assertion/scoreboard list (spec → check)
 
 ---
@@ -110,7 +110,7 @@ analog-pipeline-orchestrator to behavioral-modeling (model fault) or circuit-des
 ## Stage: analog_digital_cosim
 
 ### Domain Rules
-1. Run the cocotb + ngspice/Xyce co-simulation; synchronise the analog and digital time domains (lockstep or rollback) and verify the handshake produces consistent timestamps (no analog/digital time drift).
+1. Run the analog↔digital co-simulation (open-source: ngspice XSPICE `d_cosim` + Verilator, or Xyce mixed-signal; proprietary: Xcelium/VCS/Symphony AMS); synchronise the analog and digital time domains (lockstep or rollback) and verify the handshake produces consistent timestamps (no analog/digital time drift).
 2. Compare co-sim behaviour against expected functional behaviour; on mismatch, root-cause whether the analog model/netlist is wrong (→ `fix_request` to behavioral-modeling or circuit-design) or the connect rule / testbench is wrong (→ loop back locally).
 3. Classify a true analog-vs-expected behavioural mismatch as `functional` (the only `fix_request` class this stage opens — see `VALID_FR_FAILURE`).
 

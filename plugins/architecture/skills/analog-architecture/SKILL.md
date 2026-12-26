@@ -254,8 +254,14 @@ See [`plugins/meta/skills/analog-pipeline-orchestration/SKILL.md`](../../../meta
 **Required for closed-loop chains (PLL / feedback loop):** f_ref, the N set, lock time, ripple
 and power from the spec → `constraints.closed_loop`; missing → `spec_gap`.
 
-Architecture does not run in fix-request-servicing mode — it is upstream of the circuit
-repair loop and neither opens nor services `fix_request`s in this phase.
+**Fix-request servicing mode (`route_to: analog-architecture`):** when invoked with a
+`fix_request.id` (e.g., measured `Kvco` or `Icp` left `architecture.loop_budget.contract`),
+skip entry constraint validation and checkpoint gates, claim the entry (`open → claimed`),
+re-budget at `signal_chain_budgeting` using the measured block ranges without relaxing user
+`constraints` (escalate via `pending_approval` if no feasible re-budget exists), re-run
+`architecture_signoff`, and close `claimed → fixed` with `circuit_response` so
+`analog-pipeline-orchestrator` can dispatch `circuit-design` to implement the updated budget.
+Architecture does not open `fix_request`s itself.
 
 ---
 

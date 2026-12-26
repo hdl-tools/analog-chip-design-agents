@@ -95,3 +95,34 @@ def test_session_output_never_crosses_calls(tmp_path):
         assert s.tool("load_netlist")["result"]["isError"]
     finally:
         s.close()
+
+
+def test_mcp_adapter_and_shell_wrappers_emit_summary_json_for_stage_done(tmp_path):
+    """MCP adapter + wrap-*.sh runs must emit a summary_json file accepted by stage-done --evidence."""
+    from test_wrappers import _stage_done
+
+    _exe(tmp_path, "ngspice", 'echo "pm_deg = 64.5 at= 1.0e7"\n')
+    log_dir = tmp_path / "wrap-logs"
+    s = Server([str(TOOLS / "mcp-adapter.py"), "--wrapper", str(TOOLS / "wrap-ngspice.sh"),
+                "--tool", "ngspice"], _env(tmp_path, WRAP_LOG_DIR=str(log_dir)))
+    try:
+        r = s.tool("ngspice", args=["-b", "tb.cir"])
+        out = json.loads(r["result"]["content"][0]["text"])
+    finally:
+        s.close()
+
+    assert out["status"] == "PASS", out
+    summary_json = out.get("summary_json")
+    assert summary_json and Path(summary_json).is_file(), out
+    assert Path(summary_json).parent == log_dir
+
+    mem = tmp_path / "mem"
+    mem.mkdir()
+    (tmp_path / "design_state.json").write_text(json.dumps({"format_version": "1.0"}))
+    res, sd_out = _stage_done([
+        "--agent", "circuit-simulation-orchestrator", "--stage", "sim_signoff",
+        "--decision", "proceed", "--metrics", '{"pm_deg": 64.5}',
+        "--evidence", summary_json,
+    ], tmp_path, mem)
+    assert res.returncode == 0, sd_out
+

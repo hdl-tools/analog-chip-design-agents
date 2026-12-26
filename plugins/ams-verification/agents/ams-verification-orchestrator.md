@@ -27,18 +27,15 @@ ams_testbench → connect_module_setup → analog_digital_cosim → rnm_regressi
 ## Tool Options
 
 ### Open-Source
-- cocotb (`python -m cocotb`) + ngspice (`ngspice`) / Xyce (`Xyce`) — analog-digital co-sim
-- Verilator (`verilator`) / Icarus (`iverilog`) — digital + RNM regression
-- Xyce (`Xyce`) — mixed-signal SPICE for the analog side
+- ngspice XSPICE `d_cosim` + Verilator (`ngspice`, `verilator`) / Xyce (`Xyce`) — analog↔digital co-sim
+- cocotb (`python -m cocotb`) + Verilator (`verilator`) / Icarus (`iverilog`) — digital + real-valued behavioral regression
 
 ### Proprietary
 - Cadence Xcelium AMS / AMS Designer (`xrun`), Spectre AMS (`spectre`)
 - Synopsys VCS-AMS / CustomSim (`vcs`), Siemens Symphony + QuestaSim, AFS-driven co-sim (`afs`)
 
 ### MCP Preference
-Prefer the `ngspice` / `xyce` session MCP (Tier-2) for the analog side of co-sim loops —
-load the netlist once, then run repeated sweeps. cocotb drives via Bash. Read summary/coverage
-files, not raw co-sim logs (they consume context).
+Prefer the `ngspice-session` MCP (Tier-2) for interactive analog sweeps — load the netlist once, then run repeated sweeps; use `ngspice` / `xyce` batch MCP (Tier-1) for one-shot runs (each emits `summary_json` for `stage-done --evidence`). cocotb drives via Bash. Read summary/coverage files, not raw co-sim logs (they consume context).
 
 ## Compute
 

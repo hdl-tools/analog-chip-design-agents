@@ -272,9 +272,12 @@ full scale / 2^`resolution_bits`.
 2. **DAC:** step every code, or for ≥ 12 bits every code of each segment boundary and every
    major-carry transition plus a uniform sample, and measure the settled output. Report INL, DNL
    and monotonicity (DNL > −1 LSB everywhere), plus offset and gain error.
-3. Static linearity is set by mismatch, so a nominal sweep is not a sign-off. Run it under
-   Monte Carlo (process + mismatch) at the worst corner, at the sample count and pass rule of
-   `constraints.yield`, on max |INL|, max |DNL| and missing codes. When a full transistor-level
+3. Static linearity is set by mismatch, so a nominal sweep is not a sign-off. Run **mismatch-only**
+   Monte Carlo at the worst PVT corner (or process + mismatch centered on `tt` across V/T extremes —
+   never stack global-process MC onto `ss`/`ff`), at the sample count and pass rule of
+   `constraints.yield`, on max |INL|, max |DNL| and missing codes. Because `max |INL|` and `max |DNL|`
+   are strictly non-negative extreme-value (non-Gaussian) distributions, check empirical quantiles /
+   binomial yield bounds rather than relying solely on $\mu + k\sigma$. When a full transistor-level
    code sweep per sample does not fit the compute budget, extract the error sources at transistor
    level (capacitor / current-source / resistor mismatch, comparator offset and noise) and apply
    them to a behavioural model of the converter. Report both sample counts, as in `monte_carlo`.
@@ -289,9 +292,13 @@ full scale / 2^`resolution_bits`.
    Drive with an ideal source unless the SPEC includes the driver, and add clock jitter where the
    SPEC gives it.
 6. **Noise must be on:** run with transient noise enabled (thermal and flicker) at the simulator's
-   noise bandwidth ≥ f_s/2. Without it SNR shows quantisation only and is optimistic. Check the
-   testbench first with an ideal N-bit quantiser: it must give 6.02·N + 1.76 dB within 0.5 dB, which
-   proves the tolerances, timestep and FFT.
+   noise bandwidth ≥ f_s/2. Without it SNR shows quantisation only and is optimistic.
+   *(Tool caveat: Spectre/APS/AFS/HSPICE support automatic transistor transient noise; **ngspice**
+   does not inject automatic device thermal/flicker noise in `.tran` — in ngspice-only flows,
+   either add explicit `trnoise` sources for dominant noise contributors or combine noiseless `.tran`
+   distortion with `.noise`/Pnoise-derived integrated thermal+flicker noise and state the method.)*
+   Check the testbench first with an ideal N-bit quantiser: it must give 6.02·N + 1.76 dB within
+   0.5 dB, which proves the tolerances, timestep and FFT.
 7. **Report:** SNR, SNDR and THD (harmonics 2 to 10, aliased bins included) in dB, SFDR in dBc,
    and ENOB = (SNDR − 1.76) / 6.02. State whether ENOB is referred to full scale (SNDR corrected by
    the input level below full scale) or to the input level, and gate the way the SPEC defines it.
@@ -308,7 +315,7 @@ full scale / 2^`resolution_bits`.
     `{static: {inl_lsb, dnl_lsb, inl_definition, missing_codes, monotonic, offset_lsb,
     gain_error_pct, mc_samples}, dynamic: [{corner, fin_hz, amp_dbfs, snr_db, sndr_db, sfdr_dbc,
     thd_db, enob, pass}]}`.
-    `inl_lsb` and `dnl_lsb` are the worst |value| (MC: the mean + k·σ bound). `stage-done` refuses
+    `inl_lsb` and `dnl_lsb` are the worst |value| (MC: empirical quantile / yield bound). `stage-done` refuses
     `sim_signoff` while these are missing, any row fails, or a value breaks `constraints.converter`.
 12. A miss is a `spec_violation` `fix_request` → circuit-design. Name the dominant error: the
     mismatch source for INL/DNL, the noise contributor for SNR, and the harmonic and its source
@@ -338,18 +345,18 @@ full scale / 2^`resolution_bits`.
 ## Stage: monte_carlo
 
 ### Domain Rules
-1. Run Monte-Carlo (process + mismatch) at the worst corner of each spec found in `corner_analysis` (`constraints.yield.mc_corners`, default `"worst"`), with at least `design_state.constraints.yield.mc_samples` samples per corner (default 200). Specs that share a worst corner share one run. See [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md).
-2. Compute mean, sigma, and Cpk for offset, gain, PM, and other sensitive specs.
-3. Apply the pass rule per spec at its worst corner, with k = `constraints.yield.target_sigma` (default 3): a min limit passes when mean − k·σ ≥ limit, a max limit when mean + k·σ ≤ limit, a two-sided spec checks both; a typ-only figure is reported, not gated. Report the yield sigma (the smallest signed margin in σ) and the limiting spec.
+1. Run **mismatch-only** Monte Carlo at the worst PVT corner of each spec found in `corner_analysis` (`constraints.yield.mc_corners`, default `"worst"`), and/or **global process + local mismatch** MC centered on nominal process (`tt`) across the limiting V/T extremes — never stack global-process MC onto `ss`/`ff`/`sf`/`fs` corners (that double-counts global process variation). Run at least `design_state.constraints.yield.mc_samples` samples per corner (default 200). Specs that share a worst corner share one run. See [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md).
+2. Compute mean, sigma, Cpk, and empirical quantiles for offset, gain, PM, and other sensitive specs.
+3. Apply the pass rule per spec at its worst corner, with k = `constraints.yield.target_sigma` (default 3): for Gaussian metrics, a min limit passes when mean − k·σ ≥ limit, a max limit when mean + k·σ ≤ limit, a two-sided spec checks both; for non-Gaussian / skewed / extreme-value metrics (e.g. `max |INL|`, lock time, slew), verify empirical quantile / binomial yield bounds rather than assuming normality. A typ-only figure is reported, not gated. Report the yield sigma (the smallest signed margin in σ) and the limiting spec.
 4. A yield miss the testbench cannot resolve is a **`yield`** failure → open a `fix_request`.
 5. When one sample is a long run (e.g. a closed-loop lock transient) and `mc_samples` does not fit the compute budget, run the largest affordable transistor-level MC on the closed-loop metrics, cover the rest with a model-based MC fed by transistor-extracted parameters, and report both sample counts and the resulting confidence; never cut `mc_samples` silently.
 
 ### QoR Metrics to Evaluate
-- Every gated spec passes mean ∓ k·σ at its worst corner, k = `design_state.constraints.yield.target_sigma` (default: 3), with ≥ `mc_samples` samples (default: 200) per worst corner
+- Every gated spec passes mean ∓ k·σ (or quantile yield bound for non-Gaussian metrics) at its worst corner, k = `design_state.constraints.yield.target_sigma` (default: 3), with ≥ `mc_samples` samples (default: 200) per worst corner
 - Offset/mismatch within `specs.offset_mv_max`
 
 ### Output Required
-- Monte-Carlo report (histograms, mean/sigma/Cpk, estimated yield)
+- Monte-Carlo report (histograms, mean/sigma/Cpk, empirical quantiles, estimated yield)
 
 ---
 

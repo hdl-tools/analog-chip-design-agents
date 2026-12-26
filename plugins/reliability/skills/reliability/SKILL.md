@@ -70,7 +70,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 3. Bidirectional (AC/signal) vs unidirectional (DC/power) limits differ — apply the correct rule
    per net class; power/ground straps use the DC limit.
 4. An EM violation the design cannot self-resolve opens a `fix_request` to custom-layout
-   (`failure_class: drc_lvs`, widen/strap the net).
+   (`failure_class: reliability`, `retry_strategy: refine`, widen/strap the net).
 5. Self-heating: for high-power-density devices (output stages, LDO pass devices, PA cells, and
    any FinFET/SOI device) simulate with the PDK self-heating model (thermal resistance enabled) and
    use the device and local-metal temperature rise, not the ambient corner, for the EM limit here
@@ -99,7 +99,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 2. Compute `ir_drop_pct` = worst (vdd_rail − local_vdd) / `constraints.supply.vdd_v` × 100; the
    local supply at every device must stay within the analog headroom budget.
 3. Check ground bounce symmetrically on the vss network — analog matching is sensitive to it.
-4. An IR-drop violation opens a `fix_request` to custom-layout (strap/mesh the grid).
+4. An IR-drop violation opens a `fix_request` to custom-layout (`failure_class: reliability`, `retry_strategy: refine`, strap/mesh the grid).
 
 ### QoR Metrics to Evaluate
 - `ir_drop_pct` ≤ budget (default ≤ 5% of vdd unless `constraints` tightens it)
@@ -138,7 +138,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
    trigger/hold, series-resistance budget) is a circuit-design gap — open a `fix_request` to
    circuit-design (`failure_class: spec_violation`, add/resize the clamp). A **layout-induced**
    shortfall (discharge-metal width, missing/weak ties) is a routing gap — open a `fix_request`
-   to custom-layout (`failure_class: drc_lvs`, widen the ESD bus / add ties).
+   to custom-layout (`failure_class: reliability`, `retry_strategy: refine`, widen the ESD bus / add ties).
 
 ### QoR Metrics to Evaluate
 - `esd_violations` = 0 (every IO/supply has a qualified discharge path)
@@ -164,8 +164,7 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 1. Run topology/geometry latch-up checks: well/substrate tap density and spacing, guard-ring
    continuity around injectors (IO drivers, large switches), n+/p+ spacing rules.
 2. Confirm guard rings separate noisy/high-current devices from sensitive analog wells.
-3. Latch-up fixes are usually layout (taps/rings): route to custom-layout; a missing guard-ring
-   *intent* may route to circuit-design.
+3. Latch-up fixes are usually layout (taps/rings): open a `fix_request` (`failure_class: reliability`, `retry_strategy: refine`) to custom-layout; a missing guard-ring *intent* may route to circuit-design.
 
 ### QoR Metrics to Evaluate
 - Tap spacing / guard-ring rules pass (0 violations)
@@ -234,11 +233,11 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 3. Report each serviced `fix_request` re-validation as PASS or FAIL with the measured value and the wrap-tool `summary_json` it came from; never set the entry's status yourself (the analog-pipeline-orchestrator moves `fixed → verified`).
 
 ### Failure Escalation
-- EM / IR fail → `fix_request` (`failure_class: drc_lvs`) → custom-layout (widen / strap)
+- EM / IR fail → `fix_request` (`failure_class: reliability`) → custom-layout (widen / strap)
 - ESD clamp/topology fail → `fix_request` (`failure_class: spec_violation`) → circuit-design
-- ESD discharge-metal / ties fail → `fix_request` (`failure_class: drc_lvs`) → custom-layout
+- ESD discharge-metal / ties fail → `fix_request` (`failure_class: reliability`) → custom-layout
 - Aging spec fail → `fix_request` (`failure_class: spec_violation`) → circuit-design
-- Latch-up tap/ring fail → `fix_request` (`failure_class: drc_lvs`) → custom-layout
+- Latch-up tap/ring fail → `fix_request` (`failure_class: reliability`) → custom-layout
 
 ### Output Required
 - Reliability sign-off report (EM, IR, ESD, latch-up, aging)
