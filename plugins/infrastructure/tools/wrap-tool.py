@@ -264,9 +264,11 @@ def summarise(prof, text, rc):
         fail |= not s["convergence"]
     for k, rx in (prof.get("bools") or {}).items():
         s[k] = bool(re.search(rx, text))
+    nz_keys = set(prof.get("fail_if_nonzero") or [])
     for k, rx in (prof.get("ints") or {}).items():
-        found = re.findall(rx, text)
-        s[k] = int(found[-1]) if found else None
+        found = [int(x if isinstance(x, str) else next(g for g in x if g))
+                 for x in re.findall(rx, text)]
+        s[k] = (max(found) if k in nz_keys else found[-1]) if found else None
     cf = prof.get("counts_from") or {}
     s["error_count"] = s.get(cf.get("error_count")) if s.get(cf.get("error_count")) is not None else len(errors)
     s["warning_count"] = s.get(cf.get("warning_count")) if s.get(cf.get("warning_count")) is not None else len(warnings)
@@ -309,9 +311,10 @@ def _main():
     if not cmd:
         ap.error("missing -- <cmd> [args...]")
     tool = Path(cmd[0]).name
-    if tool == "f10" and "-b" not in cmd:
-        cmd.insert(1, "-b")
     pname, prof = resolve(load_profiles(), (a.profile or tool).lower(), cmd[1:])
+    for flag in reversed(prof.get("ensure_args") or []):
+        if flag not in cmd[1:]:
+            cmd.insert(1, flag)
     out = {"tool": tool, "profile": pname, "exit_code": 1, "status": "FAIL", "summary": {},
            "errors": [], "warnings": [], "raw_log": "", "job": None}
     c = compute_cfg()

@@ -50,7 +50,7 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 - **Qucs-S** (`qucs-s`) — schematic + simulation front-end
 - **Hdl21 + VLSIR** (`python -m hdl21`) — programmatic (Python) analog schematic generation
 - **BAG / BAG3** — generator-based analog design framework
-- **gm/Id toolkits** — lookup-table-based sizing (Python; from characterized device data)
+- **gm/Id toolkits** — lookup-table-based sizing (Python; use `tools/gmid_lut.py` for LUT interpolation, Pelgrom mismatch area sizing, and canonical ngspice characterization deck generation)
 
 ### Proprietary (detect-only — never installed)
 - **Cadence Virtuoso Schematic Editor** (`virtuoso`) — schematic capture with ADE
@@ -71,6 +71,13 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 3. For each viable candidate, record the dominant trade-off (gain vs swing, speed vs power, noise vs area).
 4. Prefer the simplest topology that meets all specs with margin — do not over-design.
 5. Document why the selected topology meets `design_state.constraints.specs` (or `rf_specs` for RF blocks).
+6. **Block-class structural requirements** (apply whichever match the block):
+   - **Fully-differential amplifiers:** include an explicit common-mode feedback (CMFB) topology (continuous-time or switched-cap) and budget its loop stability (PM/GM) independently of the differential loop.
+   - **Bandgap / voltage references:** budget curvature/TC (ppm/°C across full temperature range), line regulation, startup under slow/fast/non-monotonic ramps and warm-start (residual node charge), and ensure the startup circuit fully shuts off in steady state so it adds zero TC error.
+   - **Comparators (clocked/dynamic):** budget dynamic offset (internal latch capacitance & clock-feedthrough imbalance, not just static DC offset), metastability regeneration time constant ($\tau_{\text{reg}} = C_L / g_{m,\text{eff}}$ vs decision window), kickback charge onto the driving source impedance, and input-referred transient/Pnoise noise.
+   - **Switched-capacitor stages:** plan bottom-plate sampling / dummy switches / differential cancellation for charge injection and clock feedthrough, bootstrapped switches where signal-dependent $R_{\text{on}}$ limits HD3/SFDR, and verify sampling aperture jitter against $\text{SNR}_{\text{jitter}} = -20\log_{10}(2\pi f_{\text{in}} \sigma_{t_j})$.
+   - **LC / crystal oscillators:** budget negative-resistance startup margin ($|-R_{\text{neg}}| \ge 3\text{--}5\times R_{\text{tank,loss}}$ at worst PVT corner, typically SS/hot/Vmin) and integrated RMS phase jitter over the specified offset band $[f_1, f_2]$.
+   - **LDO regulators:** budget pass-device dropout voltage at max load / SS / hot, worst-case compensation across zero-to-max load and min/max $C_{\text{out}}$ + ESR, and fast line/load transient undershoot/overshoot recovery.
 
 ### QoR Metrics to Evaluate
 - Headroom feasibility: stacked Vdsat budget ≤ `supply.vdd_v` with ≥ 10% margin
@@ -94,9 +101,9 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 
 ### Domain Rules
 1. Size with the **gm/Id methodology**: pick gm/Id per device role (input pair high gm/Id ~15–20 for noise/offset; current sources low gm/Id ~5–8 for output swing).
-2. Derive W/L from gm/Id lookup tables for the target `pdk`; never guess W/L blindly.
+2. Derive W/L from gm/Id lookup tables for the target `pdk` (e.g. `tools/gmid_lut.py size` / `emit-deck`); never guess W/L blindly.
 3. Keep all transistors in the intended region (saturation for amplifying devices) with ≥ 50–100 mV Vds margin over Vdsat.
-4. Match critical pairs (input differential pair, current mirrors) — equal L, integer-ratio W, same orientation; flag for common-centroid layout. Size their area from the mismatch budget with Pelgrom's law, σ(ΔVth) = A_VT/√(W·L) and σ(Δβ/β) = A_β/√(W·L), using the PDK's matching coefficients: for an input pair with a mirror load, the input-referred offset σ_os ≈ √(σ(ΔVth,in)² + (gm_mirror/gm_in)²·σ(ΔVth,mirror)²) (independent terms add in quadrature; add the β terms the same way when the pair runs at low gm/Id) must fit `specs.offset_mv` (or the budgeted share) at the required yield sigma; confirm with Monte Carlo. Keep matched devices away from well edges and with equal STI/diffusion surroundings (dummies), because the well-proximity and STI-stress layout effects shift Vth and mobility systematically and Pelgrom's law does not cover them.
+4. Match critical pairs (input differential pair, current mirrors) — equal L, integer-ratio W, same orientation; flag for common-centroid layout. Size their area from the mismatch budget with Pelgrom's law (`tools/gmid_lut.py pelgrom-diffpair` / `pelgrom-mirror`), σ(ΔVth) = A_VT/√(W·L) and σ(Δβ/β) = A_β/√(W·L), using the PDK's matching coefficients: for an input pair with a mirror load, the input-referred offset σ_os ≈ √(σ(ΔVth,in)² + (gm_mirror/gm_in)²·σ(ΔVth,mirror)²) (independent terms add in quadrature; add the β terms the same way when the pair runs at low gm/Id) must fit `specs.offset_mv` (or the budgeted share) at the required yield sigma; confirm with Monte Carlo. Keep matched devices away from well edges and with equal STI/diffusion surroundings (dummies), because the well-proximity and STI-stress layout effects shift Vth and mobility systematically and Pelgrom's law does not cover them.
 5. Set channel length above PDK minimum for gain-critical devices (intrinsic gain, matching); minimum L only for speed-critical/switch devices.
 6. Iterate sizing against ngspice DC operating-point until the gm/Id and bias targets are met.
 7. Apply `design_state.constraints.parasitic_margin` before sign-off: add `node_cap_f` to
@@ -104,7 +111,7 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
    nodes) in the pre-layout testbench, or meet speed specs at `speed_derate` × the required
    speed, and gain specs with `gain_derate_pct` margin. Minimum-cap sizing that passes only
    without the margin is a fail. If the key is absent, record a WARN.
-8. Phase margin of any feedback loop must come from a loop model with **every** pole,
+8. Phase margin of any feedback loop (including CMFB loops on fully-differential stages) must come from a loop model with **every** pole,
    including bias-mirror / V2I poles inside a VCO and the loop-filter poles — not a
    first-order block model.
 9. Snap every W, L, R and C dimension (incl. derived resistor lengths) to
@@ -136,13 +143,13 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
 ### Domain Rules
 1. Design a PVT-robust bias generator (constant-gm or bandgap-referenced) — do not rely on absolute resistor/threshold values.
 2. Mirror reference currents with matched devices; cascode mirrors where output impedance matters.
-3. Provide startup circuitry for any self-biased reference; verify it leaves the degenerate (zero-current) state.
+3. Provide startup circuitry for any self-biased reference; verify it leaves the degenerate (zero-current) state on fast, slow, and non-monotonic supply ramps as well as warm-start (partial supply drop with residual node charge), and confirm the startup branch draws negligible (< 1%) current in steady state.
 4. Budget bias headroom and ensure mirror devices stay saturated across corners.
 5. Keep bias-line routing low-impedance and shielded (flag for layout).
 
 ### QoR Metrics to Evaluate
-- Reference current spread across PVT (target < ±10%)
-- Startup verified (no stable zero-current state)
+- Reference current spread across PVT (target < ±10%); bandgap TC (ppm/°C) and line regulation within spec
+- Startup verified (no stable zero-current state across fast/slow/warm-start ramps; startup circuit off in steady state)
 - Bias devices in saturation across corners
 
 ### Common Issues & Fixes

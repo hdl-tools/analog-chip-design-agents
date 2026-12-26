@@ -80,6 +80,59 @@ CONVERTER_DYNAMIC = {"enob_min": ("enob", "min"), "sndr_db_min": ("sndr_db", "mi
 DEFAULT_REQUIRED_SIGNOFFS = ("architecture_signoff", "design_review", "sim_signoff", "layout_check",
                              "pv_signoff", "pex_signoff", "reliability_signoff", "tapeout_signoff")
 TAPEOUT = "tapeout_signoff"
+# Metric direction tables for spec freeze, worst-case evidence aggregation, and spec gating.
+HIGHER_IS_BETTER = frozenset({
+    "dc_gain_db", "gbw_hz", "phase_margin_deg", "pm_deg", "worst_pm_deg", "worst_gain_db",
+    "gain_margin_db", "gm_db", "psrr_db", "cmrr_db", "iip3_dbm", "gain_db", "p1db_dbm",
+    "pae_pct", "k_factor", "mu", "target_sigma", "mc_yield_sigma", "mc_samples", "enob",
+    "snr_db", "sndr_db", "sfdr_dbc", "q_factor", "srf_ghz", "em_margin_pct",
+    "functional_coverage_pct", "rnm_coverage_pct", "sim_speedup_x",
+})
+LOWER_IS_BETTER = frozenset({
+    "input_noise_nv_rthz", "offset_mv", "offset_mv_max", "power_mw", "power_w", "settling_ns",
+    "thd_db", "nf_db", "s11_db", "s11_db_max", "phase_noise_dbc_hz", "evm_pct", "area_um2",
+    "lock_time_s", "lock_window_ppm", "ripple_v", "inl_lsb", "dnl_lsb", "startup_time_s",
+    "inrush_peak_a", "ir_drop_pct", "spec_degradation_pct", "fit_error_pct",
+    "char_error_pct", "model_error_pct",
+})
+ANALOG_SPECS = {
+    "dc_gain_db": (("worst_gain_db", "dc_gain_db"), "min"),
+    "gbw_hz": (("worst_gbw_hz", "gbw_hz"), "min"),
+    "phase_margin_deg": (("worst_pm_deg", "phase_margin_deg", "pm_deg"), "min"),
+    "gain_margin_db": (("worst_gm_db", "gain_margin_db", "gm_db"), "min"),
+    "psrr_db": (("worst_psrr_db", "psrr_db"), "min"),
+    "cmrr_db": (("worst_cmrr_db", "cmrr_db"), "min"),
+    "iip3_dbm": (("worst_iip3_dbm", "iip3_dbm"), "min"),
+    "input_noise_nv_rthz": (("worst_input_noise_nv_rthz", "input_noise_nv_rthz"), "max"),
+    "offset_mv_max": (("worst_offset_mv", "offset_mv", "offset_mv_max"), "max"),
+    "power_mw": (("worst_power_mw", "power_mw"), "max"),
+    "settling_ns": (("worst_settling_ns", "settling_ns"), "max"),
+    "thd_db": (("worst_thd_db", "thd_db"), "max"),
+}
+RF_SPECS = {
+    "nf_db": (("worst_nf_db", "nf_db"), "max"),
+    "gain_db": (("worst_gain_db", "gain_db"), "min"),
+    "s11_db_max": (("worst_s11_db", "s11_db", "s11_db_max"), "max"),
+    "iip3_dbm": (("worst_iip3_dbm", "iip3_dbm"), "min"),
+    "p1db_dbm": (("worst_p1db_dbm", "p1db_dbm"), "min"),
+    "phase_noise_dbc_hz": (("worst_phase_noise_dbc_hz", "phase_noise_dbc_hz"), "max"),
+    "pae_pct": (("worst_pae_pct", "pae_pct"), "min"),
+    "evm_pct": (("worst_evm_pct", "evm_pct"), "max"),
+}
+# Upstream stage -> downstream sign-offs invalidated whenever the upstream stage re-runs.
+INVALIDATES = {
+    "architecture_signoff": ("design_review", "sim_signoff", "layout_check", "pv_signoff",
+                             "pex_signoff", "tapeout_signoff", "reliability_signoff", "char_signoff"),
+    "design_review": ("sim_signoff", "layout_check", "pv_signoff", "pex_signoff",
+                      "tapeout_signoff", "reliability_signoff", "char_signoff"),
+    "layout_check": ("pv_signoff", "pex_signoff", "tapeout_signoff", "reliability_signoff", "char_signoff"),
+    "pv_signoff": ("pex_signoff", "tapeout_signoff", "reliability_signoff", "char_signoff"),
+    "pex_signoff": ("tapeout_signoff", "reliability_signoff", "char_signoff"),
+}
+DRC_PROFILES = frozenset({"calibre", "klayout", "magic", "icv", "pegasus"})
+LVS_PROFILES = frozenset({"calibre-lvs", "netgen", "icv-lvs", "pegasus-lvs"})
+MAGNITUDE_METRICS = frozenset({"inl_lsb", "dnl_lsb", "offset_mv", "offset_mv_max"})
+BOOL_STRICT_TRUE = frozenset({"no_missing_codes", "monotonic"})
 
 
 def _load(name, path):
@@ -163,7 +216,8 @@ def out_of_contract(contract, metrics):
 
 
 def required_signoffs(state, stage):
-    """Tape-out gate: the stages in pipeline_config.required_signoffs not yet signed off."""
+    """Tape-out gate: the stages in pipeline_config.required_signoffs not yet signed off,
+    or invalidated by a newer upstream sign-off."""
     if stage != TAPEOUT and stage not in PIPELINE_EXIT:
         return []
     req = get(state, "pipeline_config.required_signoffs")
@@ -175,19 +229,30 @@ def required_signoffs(state, stage):
         return ["pipeline_config.required_signoffs must be a non-empty list of stage names"]
     hist = [h for h in state.get("history") or [] if isinstance(h, dict)]
     bad = []
+    latest_proceed = {}
     for s in dict.fromkeys(req):
         if s == stage:
             continue
-        entries = [h for h in hist if h.get("stage") == s]
+        entries = [(i, h) for i, h in enumerate(hist) if h.get("stage") == s]
         if not entries:
             bad.append(f"required sign-off {s} not recorded: run it (or remove it from "
                        "pipeline_config.required_signoffs with the user's approval) before " + stage)
-        elif entries[-1].get("decision") != "proceed":
-            bad.append(f"required sign-off {s}: latest entry is {entries[-1].get('decision')!r}, "
+        elif entries[-1][1].get("decision") != "proceed":
+            bad.append(f"required sign-off {s}: latest entry is {entries[-1][1].get('decision')!r}, "
                        f"not proceed: re-run it before {stage}")
-        elif needs_evidence(s, "proceed") and not entries[-1].get("evidence"):
+        elif needs_evidence(s, "proceed") and not entries[-1][1].get("evidence"):
             bad.append(f"required sign-off {s} has no evidence recorded: re-record it with "
                        "stage-done --evidence")
+        else:
+            latest_proceed[s] = entries[-1][0]
+    for up, downs in INVALIDATES.items():
+        up_idx = last(hist, (up,))
+        if up_idx < 0:
+            continue
+        for dn in downs:
+            if dn in latest_proceed and up_idx > latest_proceed[dn]:
+                bad.append(f"required sign-off {dn} is stale (older than latest {up}): "
+                           f"re-run it before {stage}")
     return bad
 
 
@@ -196,7 +261,7 @@ def _limit_bad(where, field, value, limit, kind):
         return None
     if not num(value):
         return f"{where}: {field} not reported as a number"
-    v = abs(value) if kind == "max" and field in ("inl_lsb", "dnl_lsb") else value
+    v = abs(value) if kind == "max" and field in MAGNITUDE_METRICS else value
     if (kind == "max" and v > limit) or (kind == "min" and v < limit):
         return f"{where}: {field} {value:g} {'>' if kind == 'max' else '<'} limit {limit:g}"
     return None
@@ -317,11 +382,141 @@ def chip_pv_gate(state, stage):
     return bad
 
 
-def gate(state, stage, decision, metrics=None):
+def metric_direction(leaf):
+    """'min' when higher is better (lowering loosens; worst corner is min),
+    'max' when lower is better (raising loosens; worst corner is max), else None."""
+    k = leaf.lower()
+    base = k[6:] if k.startswith("worst_") else k
+    parts = set(base.split("_"))
+    if "max" in parts or base in LOWER_IS_BETTER or k in LOWER_IS_BETTER:
+        return "max"
+    if "min" in parts or base in HIGHER_IS_BETTER or k in HIGHER_IS_BETTER:
+        return "min"
+    return None
+
+
+def _lookup_all_nums(metrics, res, candidates):
+    """Return every numeric value found across both design_state and --metrics so neither
+    can mask a failing value in the other."""
+    vals = []
+    for src in (res, metrics):
+        if not isinstance(src, dict):
+            continue
+        for c in candidates:
+            if num(src.get(c)):
+                vals.append(src[c])
+    return vals
+
+
+def _check_spec_candidates(where, key_name, lim, kind, metrics, res, candidates):
+    vals = _lookup_all_nums(metrics, res, candidates)
+    if not vals:
+        return [f"{where}: {key_name} not reported as a number (limit {lim:g})"]
+    return [err for v in vals if (err := _limit_bad(where, key_name, v, lim, kind))]
+
+
+def specs_gate(state, stage, metrics):
+    """General analog spec closure: constraints.specs vs sim / post_layout results and --metrics."""
+    block = {"sim_signoff": "sim", "tapeout_signoff": "post_layout"}.get(stage)
+    if not block:
+        return []
+    spec = get(state, "constraints.specs")
+    if not isinstance(spec, dict):
+        return []
+    res = state.get(block) or {}
+    bad = []
+    for fc in _lookup_all_nums(metrics, res, ("failing_corners",)):
+        if fc > 0:
+            bad.append(f"{block}: failing_corners is {fc:g}: must be 0 before {stage}")
+    for key_name, (cands, kind) in ANALOG_SPECS.items():
+        lim = spec.get(key_name)
+        if not num(lim):
+            continue
+        bad += _check_spec_candidates(block, key_name, lim, kind, metrics, res, cands)
+    return bad
+
+
+def yield_gate(state, stage, metrics):
+    """Monte Carlo yield gate: constraints.yield target_sigma and mc_samples."""
+    block = {"sim_signoff": "sim", "tapeout_signoff": "post_layout"}.get(stage)
+    if not block:
+        return []
+    yld = get(state, "constraints.yield")
+    if not isinstance(yld, dict):
+        return []
+    res = state.get(block) or {}
+    bad = []
+    if num(yld.get("target_sigma")):
+        bad += _check_spec_candidates(block, "mc_yield_sigma", yld["target_sigma"], "min",
+                                      metrics, res, ("mc_yield_sigma",))
+    if num(yld.get("mc_samples")):
+        bad += _check_spec_candidates(block, "mc_samples", yld["mc_samples"], "min",
+                                      metrics, res, ("mc_samples",))
+    return bad
+
+
+def rf_gate(state, stage, metrics):
+    """RF spec closure: constraints.rf_specs vs design_state.rf and --metrics."""
+    if stage != "rf_signoff":
+        return []
+    spec = get(state, "constraints.rf_specs")
+    if not isinstance(spec, dict):
+        return []
+    res = state.get("rf") or {}
+    bad = []
+    for key_name, (cands, kind) in RF_SPECS.items():
+        lim = spec.get(key_name)
+        if not num(lim):
+            continue
+        bad += _check_spec_candidates("rf", key_name, lim, kind, metrics, res, cands)
+    return bad
+
+
+def pv_gate(state, stage, metrics, evidence=None):
+    """Physical verification gate when physical_verification/pv state is present."""
+    if stage != "pv_signoff":
+        return []
+    pv = state.get("physical_verification") if state.get("physical_verification") is not None else state.get("pv")
+    if not isinstance(pv, dict):
+        return []
+    bad = []
+    for k in ("drc_violations", "lvs_errors", "antenna_violations"):
+        vals = _lookup_all_nums(metrics, pv, (k,))
+        if not vals:
+            bad.append(f"physical_verification.{k} not reported as a number")
+        else:
+            for v in vals:
+                if v != 0:
+                    bad.append(f"physical_verification.{k} is {v:g}: must be 0 (unwaived)")
+    if pv.get("density_disposition") == "fail":
+        bad.append("physical_verification.density_disposition is 'fail': close density before pv_signoff")
+    if evidence is not None:
+        has_drc = any(
+            (ev.get("profile") in DRC_PROFILES and ev.get("profile") != "klayout")
+            or (ev.get("profile") == "klayout"
+                and (ev.get("summary") or {}).get("violations") == 0)
+            for ev in evidence
+        )
+        has_lvs = any(
+            ev.get("profile") in LVS_PROFILES
+            or (ev.get("profile") == "klayout"
+                and (ev.get("summary") or {}).get("lvs_match") is True)
+            for ev in evidence
+        )
+        if not has_drc:
+            bad.append("pv_signoff: missing DRC tool evidence (calibre/klayout DRC/magic/icv/pegasus)")
+        if not has_lvs:
+            bad.append("pv_signoff: missing LVS tool evidence (calibre-lvs/netgen/klayout LVS/icv-lvs/pegasus-lvs)")
+    return bad
+
+
+def gate(state, stage, decision, metrics=None, evidence=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
     return (converter_gate(state, stage) + power_up_gate(state, stage) + chip_pv_gate(state, stage)
+            + specs_gate(state, stage, metrics) + yield_gate(state, stage, metrics)
+            + rf_gate(state, stage, metrics) + pv_gate(state, stage, metrics, evidence)
             + _gate(state, stage, metrics) + required_signoffs(state, stage))
 
 
@@ -395,18 +590,30 @@ def leaves(d, pre=""):
 
 
 def spec_loosened(state):
-    """constraints limits relaxed since spec_capture froze them (a *max* raised or a *min* lowered).
-    Only the user relaxes a spec: an approved pending_approval from the user re-freezes it."""
+    """constraints limits relaxed or removed since spec freeze (direction-aware across all
+    analog/RF specs and strict-true converter flags). Only the user relaxes a spec via an approved pending_approval."""
     frozen = state.get("spec_frozen")
     if not isinstance(frozen, dict):
         return []
     now = dict(leaves(state.get("constraints")))
     bad = []
     for k, old in leaves(frozen):
-        new, leaf = now.get(k), k.rsplit(".", 1)[-1]
-        if not (num(old) and num(new)):
+        leaf = k.rsplit(".", 1)[-1]
+        if old is True and leaf in BOOL_STRICT_TRUE:
+            if now.get(k) is not True:
+                bad.append(f"constraints.{k} relaxed {old!r} -> {now.get(k)!r} after spec freeze: "
+                           "a spec limit is the user's; restore it, or escalate via pending_approval")
             continue
-        if ("max" in leaf and new > old) or ("min" in leaf and new < old):
+        if not num(old):
+            continue
+        dirn = metric_direction(leaf)
+        if dirn is None:
+            continue
+        new = now.get(k)
+        if not num(new):
+            bad.append(f"constraints.{k} removed or nulled (was {old:g}) after spec freeze: a spec "
+                       "limit is the user's; restore it, or escalate via pending_approval")
+        elif (dirn == "max" and new > old) or (dirn == "min" and new < old):
             bad.append(f"constraints.{k} relaxed {old:g} -> {new:g} after spec_capture: a spec limit is "
                        "the user's; restore it, or escalate via pending_approval for the user to relax it")
     return bad
@@ -420,6 +627,7 @@ def check_evidence(files, metrics):
     """Re-parse each wrap-tool summary's raw log; return (records, problems)."""
     profiles = wrap.load_profiles()
     recs, bad = [], []
+    measured = {}
     for f in files:
         try:
             ev = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -435,6 +643,9 @@ def check_evidence(files, metrics):
         if isinstance(job, dict) and job.get("state") == "submit_failed":
             bad.append(f"{f}: the job never ran (submit_failed)")
             continue
+        if ev.get("status") in ("FAIL", "LINT_FAIL"):
+            bad.append(f"{f}: wrapper reported status {ev.get('status')}: not sign-off evidence")
+            continue
         rc = ev.get("exit_code")
         name = (ev.get("profile") or ev.get("tool") or "generic").lower()
         pname, prof = wrap.resolve(profiles, name, [])
@@ -447,12 +658,41 @@ def check_evidence(files, metrics):
             bad.append(f"{f}: {ev.get('tool')} exit {rc}, status {status} on re-parse"
                        + (f" ({errs[0]})" if errs else "") + ": not sign-off evidence")
             continue
-        meas = summary.get("measures") or (ev.get("summary") or {}).get("measures") or {}
-        for k, v in (metrics or {}).items():
-            if k in meas and num(v) and num(meas[k]) and not math.isclose(v, meas[k], rel_tol=1e-6, abs_tol=1e-15):
-                bad.append(f"--metrics {k}={v:g} disagrees with {meas[k]:g} measured in {log}")
+        meas = summary.get("measures") if prof.get("measures") else (ev.get("summary") or {}).get("measures") or {}
+        for mk, mv in (meas or {}).items():
+            if num(mv):
+                measured.setdefault(mk.lower(), []).append((mv, log))
         recs.append({"file": f, "tool": ev.get("tool"), "profile": pname, "status": status,
-                     "raw_log": log, "job_id": job.get("id") if isinstance(job, dict) else None})
+                     "summary": summary, "raw_log": log,
+                     "job_id": job.get("id") if isinstance(job, dict) else None})
+    for k, v in (metrics or {}).items():
+        if not num(v):
+            continue
+        kl = k.lower()
+        base = kl[6:] if kl.startswith("worst_") else kl
+        key_found = kl if kl in measured else (base if base in measured else None)
+        if key_found is None:
+            continue
+        vals = [x for x, _ in measured[key_found]]
+        if len(vals) == 1:
+            if not math.isclose(v, vals[0], rel_tol=1e-6, abs_tol=1e-15):
+                bad.append(f"--metrics {k}={v:g} disagrees with {vals[0]:g} measured in {measured[key_found][0][1]}")
+        else:
+            dirn = metric_direction(k)
+            if base in MAGNITUDE_METRICS:
+                worst = max(vals, key=abs)
+                if not math.isclose(abs(v), abs(worst), rel_tol=1e-6, abs_tol=1e-15):
+                    bad.append(f"--metrics {k}={v:g} disagrees with worst-case {worst:g} across {len(vals)} evidence logs")
+            elif dirn == "min":
+                worst = min(vals)
+                if not math.isclose(v, worst, rel_tol=1e-6, abs_tol=1e-15):
+                    bad.append(f"--metrics {k}={v:g} disagrees with worst-case {worst:g} across {len(vals)} evidence logs")
+            elif dirn == "max":
+                worst = max(vals)
+                if not math.isclose(v, worst, rel_tol=1e-6, abs_tol=1e-15):
+                    bad.append(f"--metrics {k}={v:g} disagrees with worst-case {worst:g} across {len(vals)} evidence logs")
+            elif not any(math.isclose(v, x, rel_tol=1e-6, abs_tol=1e-15) for x in vals):
+                bad.append(f"--metrics {k}={v:g} disagrees with measured values {vals} across {len(vals)} evidence logs")
     if not files:
         bad.append("no --evidence: pass the wrap-tool summary_json of every run this sign-off rests on")
     return recs, bad
@@ -592,16 +832,16 @@ def record(a, path, root):
     missing = [f for f in a.produced if not Path(f).is_file()]
     if missing:
         raise Refused(f"--produced files not found: {missing}")
-    unmet = gate(state, a.stage, a.decision, metrics)
-    pa = state.get("pending_approval") or {}
-    user_ok = (pa.get("status") == "approved" and pa.get("approved_by") == "user"
-               and pa.get("approved_at") != state.get("spec_frozen_approval"))
-    if a.decision == "proceed" and not user_ok:
-        unmet += spec_loosened(state)
-    evidence = []
+    evidence, ev_bad = [], []
     if a.evidence or needs_evidence(a.stage, a.decision):
         evidence, ev_bad = check_evidence(a.evidence, metrics)
-        unmet += ev_bad
+    unmet = gate(state, a.stage, a.decision, metrics, evidence if (a.evidence or needs_evidence(a.stage, a.decision)) else None)
+    pa = state.get("pending_approval")
+    user_ok = (isinstance(pa, dict) and pa.get("status") == "approved" and pa.get("approved_by") == "user"
+               and bool(pa.get("approved_at")) and pa.get("approved_at") != state.get("spec_frozen_approval"))
+    if a.decision == "proceed" and not user_ok:
+        unmet += spec_loosened(state)
+    unmet += ev_bad
     if unmet:
         return {"ok": False, "unmet_signoff": unmet}, 3
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -633,7 +873,7 @@ def record(a, path, root):
         except (OSError, ValueError) as e:
             warnings.append(f"memory record not written: {e}")
     state.setdefault("history", []).append(entry)
-    if a.decision == "proceed" and (a.stage == "spec_capture" or user_ok) and state.get("constraints"):
+    if a.decision == "proceed" and (a.stage == "spec_capture" or user_ok or not state.get("spec_frozen")) and state.get("constraints"):
         state["spec_frozen"] = json.loads(json.dumps(state["constraints"]))
         if user_ok:
             state["spec_frozen_approval"] = pa.get("approved_at")

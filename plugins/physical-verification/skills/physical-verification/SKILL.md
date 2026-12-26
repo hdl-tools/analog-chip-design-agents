@@ -101,22 +101,27 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 2. Resolve shorts, opens, and device-parameter mismatches; a net mismatch is a `connectivity` fault, a device mismatch a `drc_lvs` fault.
 3. Confirm bulk/well connectivity matches the schematic intent and `constraints.ground_domains`: a substrate/ground-net conflict (two ground nets merged through one substrate) is a `connectivity` fix_request to custom-layout (substrate cut or isolated well per the domain's `isolation`).
 4. Never edit the LVS source (device names, R/C cards, bulk nets, values) to make LVS pass; a result on a rewritten source is not evidence. If the source is not readable by the deck, open a fix_request to circuit-design for its LVS export.
-5. An LVS failure the layout cannot self-resolve opens a `fix_request` to custom-layout.
+5. **Sign-off LVS hygiene (common silicon traps):**
+   - **No silent virtual connections:** disable `VIRTUAL CONNECT` (`VIRTUAL CONNECT COLON NO` / `VIRTUAL CONNECT NAME` off) at sign-off so disconnected power/ground/signal shapes are never masked by matching text labels (waive only for documented chip-level power-mesh pins).
+   - **Multi-finger `nf` vs multiplier `m`:** verify that parallel/series device reduction does not hide a difference between `m` separate single-finger devices and one `nf`-finger device (`W_total = m * nf * W_finger`), because gate resistance $R_g$, diffusion parasitics, and LDE (`sa`/`sb`) differ sharply even when total $W$ matches.
+   - **Parameter tolerances:** record the deck's W/L/R/C comparison tolerances and tighten them where matched analog components require exact geometry parity.
+6. An LVS failure the layout cannot self-resolve opens a `fix_request` to custom-layout.
 
 ### QoR Metrics to Evaluate
-- `lvs_errors` = 0 (devices + nets matched)
-- Bulk/well connectivity matches schematic
+- `lvs_errors` = 0 (devices + nets matched, with `VIRTUAL CONNECT` off)
+- Bulk/well connectivity and `m`/`nf` device geometry match schematic
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
 | Net short/open | fix_request → custom-layout (`connectivity`) |
-| Device parameter mismatch | fix_request → custom-layout (`drc_lvs`) |
+| Device parameter or `m`/`nf` mismatch | fix_request → custom-layout (`drc_lvs`) |
+| Open masked by `VIRTUAL CONNECT` | Disable virtual connect; fix physical routing in custom-layout (`connectivity`) |
 | Substrate conflict between ground pins | fix_request → custom-layout (`connectivity`; partition per `constraints.ground_domains`) |
 | Source cards/device names unreadable by the deck | fix_request → circuit-design (LVS export) |
 
 ### Output Required
-- LVS report (device + net match status)
+- LVS report (device + net match status, virtual-connect setting, parameter tolerances)
 
 ---
 

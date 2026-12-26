@@ -56,7 +56,7 @@ via this orchestrator.
 - **Qucs-S** (`qucs-s`) — schematic + harmonic-balance front-end (RF capable)
 - **Xyce** (`xyce`) — parallel SPICE with harmonic balance
 - **ngspice** (`ngspice`) — small-signal / transient (limited native RF)
-- **scikit-rf** (Python `skrf`) — S-parameter math, stability (K/Δ), de-embedding
+- **scikit-rf** (Python `skrf`) & **`tools/rf_sparam.py`** — Touchstone `.s2p` parsing, full-band Rollett $K$/$|\Delta|$, Edwards-Sinsky $\mu$/$\mu'$, passivity eigenvalues ($I - S^H S \succeq 0$), reciprocity, and inductor $Q$/SRF extraction
 - **openEMS** (`openEMS`) — passive co-reference / S-param cross-check
 
 ### Proprietary (detect-only — never installed)
@@ -130,7 +130,7 @@ via this orchestrator.
 
 ### Domain Rules
 1. Run small-signal S-parameter analysis across the band/corners; extract `s11`/`s22` (return
-   loss), `s21` (gain), and compute the stability factors from the S-matrix with scikit-rf:
+   loss), `s21` (gain), and compute the stability factors from the S-matrix with `tools/rf_sparam.py` (or `scikit-rf`):
    Rollett `K` with `|Δ|` (or `B1`), and the single-parameter `μ` (and `μ'`).
 2. Stability is checked over the **whole** frequency range the devices have gain in (from near DC
    to the transistor fmax), not only in-band: an amplifier oscillates wherever the condition fails.
@@ -139,10 +139,10 @@ via this orchestrator.
    stability, report the source/load stability circles and show that every termination the
    block can see (package, ESD, matching tolerance) stays in the stable region.
 3. A 2-port test does not see internal loops: for multi-stage amplifiers, feedback biasing or
-   cascodes, also run a loop-based stability analysis (e.g. STB / Middlebrook) on each internal
+   cascodes, also run a loop-based stability analysis (e.g. STB / Tian bidirectional probe via `tools/ams_stability.py`) on each internal
    loop.
 4. Read S-params from the tool summary / Touchstone file, never raw frequency dumps. Passivity
-   (`|S| ≤ 1`, i.e. I − SᴴS ⪰ 0) is a check for **passive** networks only (matching networks,
+   (`|S| ≤ 1`, i.e. I − SᴴS ⪰ 0, verified with `tools/rf_sparam.py`, adding `--inductor` for differential inductors) is a check for **passive** networks only (matching networks,
    EM-extracted inductors/transformers/lines): a non-passive passive model is a tool/setup error.
    An active block's `|S21| > 1` is gain, not an error.
 5. Where on-chip passives are used, confirm the S-params reflect the EM-fitted model (not an ideal

@@ -156,6 +156,21 @@
       "additionalProperties": true,
       "properties": {
         "supply": { "type": "object" },
+        "supplies": {
+          "type": "array",
+          "description": "Multi-rail AMS supply definitions (avdd, dvdd, iovdd, charge-pump/negative rails) with independent voltage tolerances.",
+          "items": {
+            "type": "object",
+            "required": ["name", "vdd_v"],
+            "additionalProperties": true,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "vdd_v": { "type": "number" },
+              "vss_v": { "$ref": "#/$defs/numOrNull" },
+              "voltage_pct": { "type": "array", "items": { "type": "number" }, "minItems": 1 }
+            }
+          }
+        },
         "specs": { "type": "object" },
         "rf_specs": { "type": "object" },
         "corners": {
@@ -186,7 +201,7 @@
         "yield": {
           "type": "object",
           "additionalProperties": true,
-          "description": "Monte Carlo policy. Default: >= 200 samples at each spec's worst corner; a spec passes when mean - k*sigma (min limit) or mean + k*sigma (max limit) meets it, k = target_sigma (3).",
+          "description": "Monte Carlo policy. Default: >= 200 samples — mismatch-only at each spec's limiting extreme PVT corner, and/or global process + local mismatch centered on tt across V/T extremes (never stack global-process MC onto SS/FF). Pass on mean +/- k*sigma for Gaussian metrics or empirical quantile / binomial bounds for skewed/extreme-value metrics, k = target_sigma (3).",
           "properties": {
             "source": { "enum": ["spec", "default", "mixed"] },
             "target_sigma": { "type": "number", "exclusiveMinimum": 0 },
@@ -298,7 +313,7 @@
         "id": { "type": "string" },
         "created_by": { "type": "string" },
         "failure_class": {
-          "enum": ["spec_violation", "convergence", "functional", "yield", "drc_lvs", "connectivity"]
+          "enum": ["spec_violation", "convergence", "functional", "yield", "drc_lvs", "connectivity", "reliability", "matching"]
         },
         "retry_strategy": { "$ref": "#/$defs/retryStrategy" },
         "status": { "enum": ["open", "claimed", "fixed", "verified", "abandoned"] },

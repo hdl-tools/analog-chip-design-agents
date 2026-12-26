@@ -194,7 +194,7 @@ that cannot converge on a valid model after the retry cap escalates to the user.
    (`design_state.layout.gds`) and netlists:
    - **LEF** abstract: SIZE = layout bbox, every pin with direction/use/layer/shapes, OBS on
      routed layers.
-   - **Liberty**: from liberty_generation; pins (incl. `pg_pin`s) and directions match the LEF.
+   - **Liberty**: from liberty_generation; pins (incl. `pg_pin`s, `related_power_pin`/`related_ground_pin`, and analog pin capacitance) and directions match the LEF.
    - **Behavioural SV model**: functional model plus a header block stating its limits (what is
      not modelled: e.g. ripple, phase offset, jitter); delays such as lock time must be
      conservative (≥ the worst post-layout value, e.g. `post_layout.closed_loop`), never
@@ -203,17 +203,20 @@ that cannot converge on a valid model after the retry cap escalates to the user.
    - **SDC**: generated/output clocks, static phase offset and jitter as clock uncertainty /
      latency, I/O constraints for digital pins.
    - **CDL**: the LVS-clean source netlist (circuit's deck-aware CDL export), not a rewrite.
+   - **UPF macro power model** (required for multi-supply / switchable macros): declare every supply port/net, power state table, `related_power_pin`/`related_ground_pin` mapping, and required isolation/level-shifter constraints so chip-level UPF checks validate domain crossings cleanly.
+   - **IBIS / analog pin model** (required for off-chip IO / pad-facing analog macros): emit an IBIS model (I-V, V-t, $C_{\text{comp}}$) or explicit analog pin-capacitance / impedance table for board/package SI analysis.
+   - **DFT / ATB (Analog Test Bus) view** (when the macro exposes test/trim/scan pins): document scan-bypass / digital-test isolation behaviour, ATB mux tap points, and safe states during ATPG/IDDQ testing.
 2. With no commercial characterization tool, derive Liberty from the bbox, pins and
    post-layout power/pin-cap sims with a scripted writer; parse it with an available Liberty
    reader.
 3. Validate the SV model against SPICE / post-layout results with an available simulator; if no
    simulator can run it, record the model as `unvalidated` (WARN), never PASS.
-4. Cross-check: every view exists; LEF SIZE = layout bbox; pin names/directions identical across
-   LEF, Liberty, blackbox, SV model, CDL and the layout labels.
+4. Cross-check: every view exists; LEF SIZE = layout bbox; pin names/directions/supply-relations identical across
+   LEF, Liberty, blackbox, SV model, CDL, UPF (when applicable), and the layout labels.
 
 ### QoR Metrics to Evaluate
-- Every required view exists (LEF, Liberty per corner, SV model, blackbox, SDC, CDL)
-- Bbox and pin set agree across all views and the layout
+- Every required view exists (LEF, Liberty per corner, SV model, blackbox, SDC, CDL; plus UPF, IBIS/pin-cap, and DFT/ATB where applicable)
+- Bbox, supply-domain relations, and pin set agree across all views and the layout
 - SV model validated (or explicitly `unvalidated`) with documented limits
 
 ### Common Issues & Fixes
@@ -221,12 +224,13 @@ that cannot converge on a valid model after the retry cap escalates to the user.
 |-------|-----|
 | Pin missing / renamed in one view | regenerate that view from the layout pin list |
 | LEF SIZE ≠ layout bbox | regenerate the LEF from the GDS bbox |
+| Missing `related_power_pin` / UPF domain mismatch | emit/update macro UPF and Liberty `pg_pin` attributes from `constraints.supplies` |
 | SV model lock time shorter than post-layout | make the model delay conservative; re-check |
 | No arc for an analog path | leave Liberty arc-free; put phase offset / jitter in the SDC |
 
 ### Output Required
-- LEF, Liberty set, SV behavioural model (with limits), blackbox, SDC, CDL
-- View-consistency report (bbox + pins per view)
+- LEF, Liberty set, SV behavioural model (with limits), blackbox, SDC, CDL, plus UPF / IBIS / DFT-ATB views where applicable
+- View-consistency report (bbox + pins + supply domains per view)
 
 ---
 

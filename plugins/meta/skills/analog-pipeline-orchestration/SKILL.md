@@ -35,8 +35,8 @@ The protocol has three participants:
 | Participant | Role |
 |---|---|
 | **circuit-simulation-orchestrator** / **post-layout-signoff-orchestrator** / **ams-verification-orchestrator** / **physical-verification-orchestrator** / **parasitic-extraction-orchestrator** / **ams-integration-orchestrator** / **rf-design-orchestrator** | Detects the failure; writes a `fix_request` entry to `design_state.fix_requests[]` with `status=open`; terminates with `decision=escalate`. |
-| **circuit-design-orchestrator** / **behavioral-modeling-orchestrator** / **custom-layout-orchestrator** / **em-modeling-orchestrator** | Reads the open `fix_request`; sets `status=claimed`; the circuit servicer re-sizes/re-tops the circuit, the modeling servicer re-authors/re-validates the behavioral model, the layout servicer repairs the layout (DRC/LVS/parasitic), the em servicer re-solves the passive and republishes the `em` block; sets `status=fixed` with `circuit_response`; terminates. The servicer is chosen by the entry's `route_to` hint (default `circuit-design`). |
-| **analog-pipeline-orchestrator** | Detects open entries; assigns a `pipeline_session_id`; dispatches the chosen servicer (circuit-design, behavioral-modeling, custom-layout, or em-modeling) then re-validation in sequence; enforces configurable per-class caps (default 3 each, via `pipeline_config.max_cross_domain_iterations` for performance and `max_hygiene_iterations` for hygiene fixes); sets `verified` after a passing re-validation; archives resolved entries on signoff; escalates via `pending_approval` if cap exceeded. |
+| **circuit-design-orchestrator** / **behavioral-modeling-orchestrator** / **custom-layout-orchestrator** / **em-modeling-orchestrator** / **analog-architecture-orchestrator** | Reads the open `fix_request`; sets `status=claimed`; the circuit servicer re-sizes/re-tops the circuit, the modeling servicer re-authors/re-validates the behavioral model, the layout servicer repairs the layout (DRC/LVS/parasitic/reliability), the em servicer re-solves the passive and republishes the `em` block, the architecture servicer re-budgets when a measured block parameter leaves `architecture.loop_budget.contract`; sets `status=fixed` with `circuit_response`; terminates. The servicer is chosen by the entry's `route_to` hint (default `circuit-design`). |
+| **analog-pipeline-orchestrator** | Detects open entries; assigns a `pipeline_session_id`; dispatches the chosen servicer (circuit-design, behavioral-modeling, custom-layout, em-modeling, or analog-architecture) then re-validation in sequence; enforces configurable per-class caps (default 3 each, via `pipeline_config.max_cross_domain_iterations` for performance and `max_hygiene_iterations` for hygiene fixes); sets `verified` after a passing re-validation; archives resolved entries on signoff; escalates via `pending_approval` if cap exceeded. |
 
 ## Domain Rules
 
@@ -50,7 +50,7 @@ All entries in `design_state.fix_requests[]` must conform to this schema:
   "created_at": "<ISO-8601>",
   "updated_at": "<ISO-8601>",
   "created_by": "circuit-simulation-orchestrator | post-layout-signoff-orchestrator | ams-verification-orchestrator | physical-verification-orchestrator | parasitic-extraction-orchestrator | ams-integration-orchestrator | rf-design-orchestrator | reliability-orchestrator | circuit-design-orchestrator",
-  "failure_class": "spec_violation | convergence | functional | yield | drc_lvs | connectivity",
+  "failure_class": "spec_violation | convergence | functional | yield | drc_lvs | connectivity | reliability | matching",
   "retry_strategy": "refine",
   "fix_class": "hygiene | performance   (optional; default performance)",
   "route_to": "circuit-design | behavioral-modeling | custom-layout | em-modeling | analog-architecture   (optional; omit for default circuit-design)",
@@ -91,10 +91,10 @@ closed-loop. Both carry `created_by: rf-design-orchestrator`, so re-validation d
 `rf-design-orchestrator` (see Dispatch pattern).
 
 `failure_class` for a fix_request is restricted to `{spec_violation, convergence, functional,
-yield, drc_lvs, connectivity}` — the cross-domain repair classes. (The broader history enum also
-includes `matching`/`reliability`/`tool_error`/etc., which are stage-local and never open a
-cross-domain fix_request.) `drc_lvs` maps to `retry_strategy: regenerate`; `connectivity` to
-`refine`.
+yield, drc_lvs, connectivity, reliability, matching}` — the cross-domain repair classes.
+(The broader history enum also includes `tool_error`/`spec_gap`/`resource_limit`, which are
+stage-local or escalate directly.) `drc_lvs` maps to `retry_strategy: regenerate`;
+`connectivity`, `reliability`, and `matching` map to `refine`.
 
 `fix_class` is **optional** (default `performance`). Producers set `hygiene` for DRC/LVS/
 antenna/density/connectivity fixes with no spec impact (substrate taps, antenna diodes, fill,
@@ -287,6 +287,9 @@ Writers and readers of the newer keys:
 - `ground_domains` (written by analog-architecture; read by circuit-design, custom-layout,
   physical-verification): array of
   `{ "name", "pins": ["<pin>"], "bulk_net", "isolation": "shared | substrate_cut | deep_nwell | triple_well" }`.
+- `supplies` (optional; multi-rail AMS blocks): array of `{ "name", "vdd_v", "vss_v", "voltage_pct" }`
+  when a block or chip has multiple supply domains (`avdd`, `dvdd`, `iovdd`, charge-pump/negative
+  rails) with independent voltage tolerances beyond the primary `constraints.supply`.
 - `power_up` (written by analog-architecture from the SPEC; read by circuit-simulation
   `power_up`, post-layout-signoff and ams-integration): supply ramp ranges, allowed power-up /
   power-down orders (`sequences`: each an ordered list of supply names), start-up time and inrush
@@ -341,20 +344,15 @@ post-layout-signoff runs those pairs on `typical` and says so in its sign-off re
 
 **Monte Carlo, `constraints.yield`:**
 
-- Where: at the worst corner of each spec (`mc_corners: "worst"`), i.e. the limiting corner
-  that `corner_analysis` (or `post_layout_corner_sim`) found for that spec. Several specs that
-  share a worst corner share one run.
-- How many: at least `mc_samples` (default **200**) process + mismatch samples per worst
-  corner. Fewer samples is a failed run, never a pass (see circuit-simulation §monte_carlo
-  for the long-transient case).
+- Where & what to vary (never double-count global process variation):
+  - **Mismatch-only MC** at the worst PVT corner of each spec (`mc_corners: "worst"`), i.e. the limiting corner that `corner_analysis` (or `post_layout_corner_sim`) found for that spec (e.g. `ss/125C/Vmin`). Several specs that share a worst corner share one run.
+  - **Global process + local mismatch MC** centered on nominal process (`tt`) across the limiting V/T extremes — **never** stack global-process MC on top of `ss`/`ff`/`sf`/`fs` corners (that double-counts global process to ~6σ and does not match foundry PDK `mc` sections).
+- How many: at least `mc_samples` (default **200**) samples per worst corner. Fewer samples is a failed run, never a pass (see circuit-simulation §monte_carlo for the long-transient case). For replicated blocks (comparator arrays, DAC unit cells, SRAM sense amps with $N_{\text{inst}}$ instances), target high-sigma yield ($k \ge \Phi^{-1}(1 - P_{\text{fail}}/N_{\text{inst}})$, typically 4.5–6σ) via importance sampling or larger sample counts.
 - Pass rule, per spec at its worst corner, with k = `target_sigma` (default 3):
-  - a **min** limit passes when mean − k·σ ≥ limit;
-  - a **max** limit passes when mean + k·σ ≤ limit;
-  - a two-sided spec checks both;
-  - a **typ**-only figure is reported, never gated.
-- Record mean, σ, n and the margin per spec. The yield sigma reported is the smallest
-  signed margin in σ over the gated specs: (mean − limit) / σ for a min limit, (limit − mean) / σ
-  for a max limit. It passes when it is ≥ k.
+  - For approximately Gaussian metrics: a **min** limit passes when $\mu - k\sigma \ge \text{limit}$; a **max** limit passes when $\mu + k\sigma \le \text{limit}$; a two-sided spec checks both.
+  - For **non-Gaussian / extreme-value / bounded** metrics (e.g. `max |INL|`, `max |DNL|`, PLL lock time, slew rate, skewed PM/gain tails): check empirical quantiles / Clopper-Pearson binomial yield bounds rather than assuming Gaussianity; a normal $\mu + 3\sigma$ formula alone is insufficient on heavily skewed distributions.
+  - A **typ**-only figure is reported, never gated.
+- Record mean, σ, n, and the margin per spec (plus empirical quantile / worst sample for skewed distributions). The yield sigma reported is the smallest signed margin in σ over the gated specs: $(\mu - \text{limit}) / \sigma$ for a min limit, $(\text{limit} - \mu) / \sigma$ for a max limit (or equivalent quantile-mapped σ for non-Gaussian metrics). It passes when it is ≥ k.
 
 #### Result blocks referenced by the loop
 

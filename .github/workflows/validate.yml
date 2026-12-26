@@ -284,3 +284,4 @@ jobs:
           set -o pipefail
           python3 -m pytest tests/test_tool_smoke.py -v -rs | tee smoke.log
           grep -q "test_ngspice_wrapper_runs_divider PASSED" smoke.log
+          grep -q "test_ngspice_tian_opamp_to_stage_done_evidence PASSED" smoke.log

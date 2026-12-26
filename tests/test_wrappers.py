@@ -382,3 +382,92 @@ def test_every_orchestrator_has_compute_section():
     assert len(agents) == 16
     missing = [a.name for a in agents if "## Compute" not in a.read_text()]
     assert not missing, missing
+
+
+# ---- P0-2: SPICE .measure clauses, Calibre empty-DRC fail, data-driven ensure_args, profiles ----
+
+def test_spice_measures_with_trailing_at_trig_targ_clauses(tmp_path):
+    """Real ngspice/Xyce .measure lines append at=/trig=/targ= after the value."""
+    body = ('echo "pm_deg          =  6.2345e+01 at=  1.0500e+07"\n'
+            'echo "t_settle        =  1.23e-07 targ=  2.23e-07 trig=  1.00e-07"\n'
+            'echo "date = 2024.01.02"\n')
+    _exe(tmp_path, "ngspice", body)
+    res, out = _run(["--", "ngspice", "-b", "tb.cir"], tmp_path, [tmp_path])
+    assert res.returncode == 0 and out["status"] == "PASS", out
+    assert out["summary"]["measures"]["pm_deg"] == pytest.approx(62.345)
+    assert out["summary"]["measures"]["t_settle"] == pytest.approx(1.23e-7)
+    assert "date" not in out["summary"]["measures"]
+
+
+def test_calibre_drc_requires_rulechecks_executed(tmp_path):
+    """An empty or truncated Calibre DRC log exiting 0 must FAIL, not silently PASS."""
+    _exe(tmp_path, "calibre", 'echo "Calibre started"\n')
+    _, out = _run(["--", "calibre", "-drc", "-hier", "r.tvf"], tmp_path, [tmp_path])
+    assert out["profile"] == "calibre" and out["status"] == "FAIL", out
+    # Calibre LVS still passes without TOTAL RULECHECKS EXECUTED when OVERALL is CORRECT
+    _exe(tmp_path, "calibre", 'echo "OVERALL COMPARISON RESULTS"\necho "   CORRECT"\n')
+    _, out = _run(["--", "calibre", "-lvs", "-hier", "r.tvf"], tmp_path, [tmp_path])
+    assert out["profile"] == "calibre-lvs" and out["status"] == "PASS", out
+
+
+def test_ensure_args_is_profile_driven_not_hardcoded(tmp_path):
+    """Forced flags come from profile.ensure_args in tool-profiles.json, not hardcoded tool checks."""
+    profiles = json.loads((TOOLS / "tool-profiles.json").read_text())
+    assert "f10" in profiles and profiles["f10"].get("ensure_args") == ["-b"]
+    assert 'tool == "f10"' not in WRAP.read_text()
+    site = tmp_path / "site.json"
+    site.write_text(json.dumps({"mybatch": {"extends": "generic", "ensure_args": ["--batch"]}}))
+    _exe(tmp_path, "mybatch", 'echo "args: $*"\n')
+    _, out = _run(["--", "mybatch", "deck.in"], tmp_path, [tmp_path],
+                  env={"WRAP_TOOL_PROFILES": str(site)})
+    assert "args: --batch deck.in" in Path(out["raw_log"]).read_text(), out
+
+
+@pytest.mark.parametrize("tool_name", [
+    "hspice", "primesim", "afs", "xrun", "vcs", "verilator", "iverilog",
+    "openvaf", "openems", "icv", "pegasus", "voltus", "redhawk",
+    "liberate", "siliconsmart", "ads", "hfss", "emx",
+])
+def test_ams_rf_tool_profiles_present(tool_name):
+    profiles = json.loads((TOOLS / "tool-profiles.json").read_text())
+    assert tool_name in profiles, f"missing profile for {tool_name}"
+
+
+def test_cocotb_xrun_vcs_icv_pegasus_calibre_perc_and_magic_profiles(tmp_path):
+    """Profile regexes must not false-fail on clean summaries (FAIL=0, 0 error(s)) and must
+    catch empty DRC logs (icv/pegasus) and all Magic DRC formats."""
+    # cocotb clean summary with FAIL=0 must PASS; FAIL=1 must FAIL
+    _exe(tmp_path, "cocotb", 'echo "TESTS=3 PASS=3 FAIL=0 SKIP=0"\n')
+    _, out = _run(["--", "cocotb"], tmp_path, [tmp_path])
+    assert out["status"] == "PASS", out
+    _exe(tmp_path, "cocotb", 'echo "TESTS=3 PASS=2 FAIL=1 SKIP=0"\n')
+    _, out = _run(["--", "cocotb"], tmp_path, [tmp_path])
+    assert out["status"] == "FAIL", out
+
+    # xrun / vcs clean summaries containing "0 error(s)" or "phase error = 0.2" must PASS
+    _exe(tmp_path, "xrun", 'echo "xmsim: *N,DONE: 0 errors, 0 warnings"\necho "Max phase error = 0.2 deg"\n')
+    _, out = _run(["--", "xrun", "tb.sv"], tmp_path, [tmp_path])
+    assert out["status"] == "PASS", out
+    _exe(tmp_path, "vcs", 'echo "Simulation finished with 0 error(s)"\n')
+    _, out = _run(["--", "vcs", "tb.sv"], tmp_path, [tmp_path])
+    assert out["status"] == "PASS", out
+
+    # icv / pegasus empty DRC log exiting 0 must FAIL (require violations count)
+    _exe(tmp_path, "icv", 'echo "ICV started"\n')
+    _, out = _run(["--", "icv", "drc.rs"], tmp_path, [tmp_path])
+    assert out["status"] == "FAIL", out
+    _exe(tmp_path, "pegasus", 'echo "Pegasus started"\n')
+    _, out = _run(["--", "pegasus", "drc.pvl"], tmp_path, [tmp_path])
+    assert out["status"] == "FAIL", out
+
+    # calibre -perc must not fail expecting DRC's TOTAL RULECHECKS EXECUTED
+    _exe(tmp_path, "calibre", 'echo "Calibre PERC completed cleanly"\n')
+    _, out = _run(["--", "calibre", "-perc", "perc.rules"], tmp_path, [tmp_path])
+    assert out["status"] == "PASS", out
+
+    # magic alternate DRC format ("12 DRC errors") must FAIL via wrap-tool.py too
+    _exe(tmp_path, "magic", 'echo "12 DRC errors"\n')
+    _, out = _run(["--", "magic", "-dnull", "drc.tcl"], tmp_path, [tmp_path])
+    assert out["status"] == "FAIL", out
+
+

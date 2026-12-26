@@ -38,7 +38,7 @@ def _state():
             "closed_loop": {"f_ref_hz": 1e8, "n_values": [2, 4, 5], "lock_time_max_s": 5e-6,
                             "lock_window_ppm": 1000, "ripple_max_v": 5e-3, "pm_min_deg": 50,
                             "power_max_w": 1.5e-3},
-            "parasitic_margin": {"node_cap_f": 1e-14, "speed_derate": 0.7, "gain_derate_pct": None},
+            "parasitic_margin": {"node_cap_f": 5e-15, "speed_derate": 1.5, "gain_derate_pct": 10},
             "ground_domains": [{"name": "analog", "pins": ["avss"], "bulk_net": "avss",
                                 "isolation": "substrate_cut"}],
             "manufacturing_grid_um": 0.005,
@@ -165,3 +165,22 @@ def test_converter_constraints_validate():
     assert not errs, [e.message for e in errs]
     state["constraints"]["converter"]["type"] = "adc_sar"
     assert list(_validator().iter_errors(state))
+
+
+def test_fix_request_allows_reliability_and_matching_classes():
+    fr = _validator().schema["$defs"]["fixRequest"]["properties"]
+    fc_enum = set(fr["failure_class"]["enum"])
+    assert "reliability" in fc_enum and "matching" in fc_enum, fc_enum
+
+
+def test_multi_rail_supplies_constraint_validates():
+    state = _state()
+    state["constraints"]["supplies"] = [
+        {"name": "avdd", "vdd_v": 1.8, "vss_v": 0.0, "voltage_pct": [-5, 0, 5]},
+        {"name": "dvdd", "vdd_v": 1.2, "vss_v": 0.0, "voltage_pct": [-10, 0, 10]},
+    ]
+    assert not list(_validator().iter_errors(state))
+    # missing required vdd_v must be rejected
+    state["constraints"]["supplies"] = [{"name": "avdd"}]
+    assert list(_validator().iter_errors(state))
+

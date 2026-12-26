@@ -49,9 +49,9 @@ behavioral-modeling for a connect-module/RNM fault).
 ## Supported EDA Tools
 
 ### Open-Source
-- **cocotb** (`python -m cocotb`) + **ngspice** / **Xyce** — chip-level analog-digital co-sim
+- **ngspice XSPICE `d_cosim` + Verilator** / **Xyce** (`ngspice`, `verilator`, `Xyce`) — chip-level analog↔digital co-sim (note: `cocotb` drives digital/real-valued behavioral sims on Verilator/Icarus, not ngspice directly)
 - **KLayout** (`klayout`) / **Magic** (`magic`) + **Netgen** (`netgen`) — top-level LVS / connectivity, full-chip DRC/ERC
-- **Verilator** (`verilator`) / **Icarus** (`iverilog`) — digital + RNM at the top
+- **cocotb** (`python -m cocotb`) + **Verilator** (`verilator`) / **Icarus** (`iverilog`) — digital + real-valued behavioral regression at the top
 
 ### Proprietary (detect-only — never installed)
 - **Cadence Virtuoso** (`virtuoso`) — top assembly / hierarchy editor
