@@ -58,36 +58,41 @@ an ESD shortfall routes to circuit-design (add/resize clamps).
 - **Siemens Calibre PERC** (`calibre`) — ESD / latch-up topology checks
 - **Magwel** — 3-D EM/IR / ESD field solver
 
+> **Open-PDK capability boundary:** Open PDKs (sky130, gf180mcu, ihp-sg13g2) rarely ship foundry-qualified HCI/NBTI/TDDB aging model decks, BSIM self-heating (SHE) thermal networks, or Calibre PERC ESD/latch-up rule sets. When those models or decks are absent, perform first-order SPICE terminal-voltage SOA, metal/via EM current-density, and static/dynamic IR checks, and explicitly record missing foundry aging/SHE/PERC sign-off as `unverified_no_pdk_model` (WARN/waiver) — never claim full foundry aging or PERC sign-off without the foundry models.
+
 ---
 
 ## Stage: em_analysis
 
 ### Domain Rules
-1. Extract per-branch RMS/peak/average currents from the post-layout (PEX) netlist driven at the
-   rated `constraints.specs` operating point; map each onto its metal-layer width from the layout.
-2. Compare current density against the PDK EM limit per layer (Black's-equation budget at
+1. Extract per-branch average ($I_{\text{avg}}$), RMS ($I_{\text{rms}}$), and peak ($I_{\text{peak}}$) currents from the post-layout (PEX) netlist driven at the
+   rated `constraints.specs` operating point; map each onto its metal-layer width and **via count** from the layout.
+2. Compare current density against the PDK EM limit per layer and per via type (Black's-equation budget at
    `constraints.corners.temp_c` max); compute `em_margin_pct` = (limit − actual) / limit × 100.
-3. Bidirectional (AC/signal) vs unidirectional (DC/power) limits differ — apply the correct rule
-   per net class; power/ground straps use the DC limit.
+3. **Unidirectional (DC) vs bidirectional (AC/signal) & via-array EM:**
+   - Power/ground straps and DC bias nets use the unidirectional **$I_{\text{avg}}$** limit.
+   - Bidirectional AC/signal/clock nets must satisfy **all three** foundry limits where defined: $I_{\text{avg}}$ (average EM), $I_{\text{rms}}$ (Joule self-heating $\Delta T$), and $I_{\text{peak}}$ (high-current pulse stress).
+   - **Via arrays:** check per-via current limits and account for current crowding in multi-via stacks (never rely on a single via on a power, bias, or high-current driver net; use redundant via arrays sized with crowding derating).
 4. An EM violation the design cannot self-resolve opens a `fix_request` to custom-layout
-   (`failure_class: reliability`, `retry_strategy: refine`, widen/strap the net).
+   (`failure_class: reliability`, `retry_strategy: refine`, widen/strap the net or expand the via array).
 5. Self-heating: for high-power-density devices (output stages, LDO pass devices, PA cells, and
    any FinFET/SOI device) simulate with the PDK self-heating model (thermal resistance enabled) and
    use the device and local-metal temperature rise, not the ambient corner, for the EM limit here
-   and for `aging_analysis`.
+   and for `aging_analysis` (if the PDK omits SHE parameters, document the analytical $\Delta T = P \cdot R_{\text{th}}$ estimate and flag `unverified_no_pdk_model`).
 
 ### QoR Metrics to Evaluate
-- `em_margin_pct` ≥ 0 on every net (target ≥ 10% guard band)
-- All power/ground straps within the DC EM limit at max temperature
+- `em_margin_pct` ≥ 0 on every metal segment and via array (target ≥ 10% guard band)
+- All power/ground straps within DC $I_{\text{avg}}$ EM limits; AC/signal nets within $I_{\text{avg}}$, $I_{\text{rms}}$, and $I_{\text{peak}}$ limits at max temperature (including self-heating $\Delta T$)
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
 | Current density over limit on a strap | fix_request → custom-layout (widen / add parallel strap) |
-| Narrow signal net near a driver | fix_request → custom-layout (widen / shorten / split) |
+| Via current over limit or single via on high-current net | fix_request → custom-layout (expand to redundant via array) |
+| Narrow signal net near a driver exceeds RMS/peak EM | fix_request → custom-layout (widen / shorten / split) |
 
 ### Output Required
-- EM current-density report (per-net margin, worst offenders)
+- EM current-density report (per-net and per-via-array DC/RMS/peak margin, worst offenders)
 
 ---
 

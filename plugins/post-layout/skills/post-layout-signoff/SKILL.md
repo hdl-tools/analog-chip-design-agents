@@ -60,11 +60,13 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 
 ### Domain Rules
 1. Assemble the post-layout testbench around the PEX netlist from `design_state.pex.netlist`, reusing the pre-layout `.measure` testbench so specs compare like-for-like.
-2. Confirm device/net names map between the PEX netlist and the testbench; resolve any unmapped probes.
-3. Include the PDK model corners and the sign-off corner set from `constraints.corners`; where the SPEC gave none, the default set in [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md). Pair each PVT point with its RC-corner netlist from `pex.netlists_by_rc` per `constraints.corners.rc` (default: SS-hot with `cworst` and `rcworst`, FF-cold with `cbest` and `rcbest`, every other point with `typical`). A pair whose RC corner is in `pex.rc_corners_missing` runs on `typical` and is named in the sign-off report.
+2. Confirm device/net names map between the PEX netlist and the testbench; resolve any unmapped probes. Also confirm LDE parameters (`sa`/`sb`/`sca`/`scb`/`scc`) survived back-annotation on matched FETs when supported by the PDK.
+3. **Package / bondwire / bump parasitics:** when the block connects to off-chip pins (LDO output/supply, RF/IO pads, external reference/bypass cap), include the SPEC's package/bondwire/bump RLC model (or a documented default, e.g., $1\text{--}3\text{ nH}$ bondwire inductance + pad capacitance + ESD capacitance) on supply, ground, and signal pins — $L\,di/dt$ ground/supply bounce and package resonance often expose ringing or stability loss invisible with ideal supplies.
+4. Include the PDK model corners and the sign-off corner set from `constraints.corners`; where the SPEC gave none, the default set in [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md). Pair each PVT point with its RC-corner netlist from `pex.netlists_by_rc` per `constraints.corners.rc` (default: SS-hot with `cworst` and `rcworst`, FF-cold with `cbest` and `rcbest`, every other point with `typical`). A pair whose RC corner is in `pex.rc_corners_missing` runs on `typical` and is named in the sign-off report.
 
 ### QoR Metrics to Evaluate
-- PEX netlist + testbench assemble and name-map
+- PEX netlist + testbench assemble and name-map (with LDE parameters preserved)
+- Package/bondwire RLC models included on external/supply pins where applicable
 - Sign-off corner set present, with every PVT point paired with its RC-corner netlist
 
 ### Common Issues & Fixes
@@ -72,9 +74,10 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 |-------|-----|
 | Probe net not found in PEX | Re-map names; re-extract with preserved net names |
 | Missing corner includes | Add the PDK corner `.lib` lines |
+| Supply ringing only with bondwire inductance | Add on-chip decoupling / damping; re-verify stability with package RLC |
 
 ### Output Required
-- Assembled post-layout testbench (PEX netlist + `.measure`)
+- Assembled post-layout testbench (PEX netlist + package RLC + `.measure`)
 
 ---
 
@@ -84,10 +87,11 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 1. Re-run AC/transient/noise `.measure` across every (PVT, RC) pair on the extracted netlists, then Monte-Carlo under the same policy as pre-layout (mismatch-only at the worst post-layout PVT/RC corner, and/or global process + local mismatch at `tt` across V/T extremes — never stacking global-process MC onto `ss`/`ff`): ≥ `constraints.yield.mc_samples` samples (default 200) per worst corner, each gated spec passing mean ∓ k·σ (or empirical quantile / binomial bound for non-Gaussian metrics), k = `constraints.yield.target_sigma` (default 3).
 2. Collect the worst-case per spec and the limiting corner, exactly as circuit-simulation does pre-layout.
 3. Use tight solver tolerances; the added parasitics can change convergence — re-tune options, not specs.
-4. Closed-loop blocks (`constraints.closed_loop` set): run the closed-loop lock transient on the extracted netlist for **every** N in `closed_loop.n_values` × every sign-off corner (the testbench divider must support every N; none may be skipped), measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`, measure PM on the extracted netlist with one of the circuit-simulation methods (`loop_gain_ac`, `pss_pac` or `step_fit`, see that skill), and write one `post_layout.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`. A loop model fed with post-layout Kvco/Icp is `analytic`: record it only as a cross-check; `stage-done` refuses `tapeout_signoff` while a `requires_simulation` figure is null or `analytic`.
-5. Power-up (when circuit-simulation ran `power_up`): re-run it on the extracted netlist from 0 V, following [circuit-simulation §power_up](../../../simulation/skills/circuit-simulation/SKILL.md), at the corners and ramps where pre-layout margin was smallest and at the slow ramp at every corner. Added capacitance and leakage can stall a start-up path or shift a POR threshold. Write one `post_layout.power_up[]` row per (corner, ramp, sequence) in the same format as `sim.power_up[]`.
-6. Converters (`constraints.converter` set): re-run the dynamic tests of [circuit-simulation §converter_characterization](../../../simulation/skills/circuit-simulation/SKILL.md) on the extracted netlist (coherent FFT, transient noise on) at every corner for the low and near-Nyquist f_in. Coupling, reference/supply IR drop and sampling-switch parasitics show up here first. Re-run static INL/DNL with the extracted capacitances or resistances, at the worst corner, under the Monte Carlo rule. Write `post_layout.converter` in the `sim.converter` format; `stage-done` refuses `tapeout_signoff` while it is missing or out of `constraints.converter`.
-7. Submit the corner × N matrix as one batch (job array or the simulator's batch tool) per the agent's Compute rules, not one hand-written submit per point.
+4. **Substrate & supply-coupling check:** where digital/switching aggressors share a die or substrate with the analog block, inject the worst-case aggressor switching / substrate-noise stimulus into the extracted coupling/substrate network and verify SNR/spurs/PSRR/jitter stay within spec.
+5. Closed-loop blocks (`constraints.closed_loop` set): run the closed-loop lock transient on the extracted netlist for **every** N in `closed_loop.n_values` × every sign-off corner (the testbench divider must support every N; none may be skipped), measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`, measure PM on the extracted netlist with one of the circuit-simulation methods (`loop_gain_ac`, `pss_pac` or `step_fit`, see that skill), and write one `post_layout.closed_loop[]` row per (corner, N): `{corner, n, lock_time_s, ripple_v, f_err_ppm, pm_deg, pm_deg_source, power_w, pass}`. A loop model fed with post-layout Kvco/Icp is `analytic`: record it only as a cross-check; `stage-done` refuses `tapeout_signoff` while a `requires_simulation` figure is null or `analytic`.
+6. Power-up (when circuit-simulation ran `power_up`): re-run it on the extracted netlist from 0 V, following [circuit-simulation §power_up](../../../simulation/skills/circuit-simulation/SKILL.md), at the corners and ramps where pre-layout margin was smallest and at the slow ramp at every corner. Added capacitance and leakage can stall a start-up path or shift a POR threshold. Write one `post_layout.power_up[]` row per (corner, ramp, sequence) in the same format as `sim.power_up[]`.
+7. Converters (`constraints.converter` set): re-run the dynamic tests of [circuit-simulation §converter_characterization](../../../simulation/skills/circuit-simulation/SKILL.md) on the extracted netlist (coherent FFT, transient noise on) at every corner for the low and near-Nyquist f_in. Coupling, reference/supply IR drop and sampling-switch parasitics show up here first. Re-run static INL/DNL with the extracted capacitances or resistances, at the worst corner, under the Monte Carlo rule. Write `post_layout.converter` in the `sim.converter` format; `stage-done` refuses `tapeout_signoff` while it is missing or out of `constraints.converter`.
+8. Submit the corner × N matrix as one batch (job array or the simulator's batch tool) per the agent's Compute rules, not one hand-written submit per point.
 
 ### QoR Metrics to Evaluate
 - All specs measured at every corner on the extracted netlist

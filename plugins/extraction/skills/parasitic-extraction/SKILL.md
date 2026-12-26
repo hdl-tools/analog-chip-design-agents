@@ -108,21 +108,23 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 
 ### Domain Rules
 1. Extract coupling capacitance for the sensitive/matched/clock nets in the coupling list; use FastCap field-solving for critical high-Z nodes where deck C is insufficient.
-2. Confirm coupling completeness — every listed net has its dominant aggressors captured.
-3. Report the worst coupling pairs for the post-layout sign-off and for layout feedback.
+2. **RLCK & substrate coupling:** for RF/mmWave, high-speed clocks, or high-$di/dt$ supply/return paths where trace inductance or magnetic coupling matters, extract self and mutual inductance (RLCK via FastHenry, StarRC/Quantus inductance, or EM solver) rather than RC-only. Where noisy digital/switching circuits share a substrate with sensitive analog nodes, enable substrate-resistance network extraction (or explicitly document the substrate-coupling omission).
+3. Confirm coupling completeness — every listed net has its dominant aggressors captured.
+4. Report the worst coupling pairs for the post-layout sign-off and for layout feedback.
 
 ### QoR Metrics to Evaluate
-- Coupling completeness for every listed net
+- Coupling completeness for every listed net (C, plus RLCK / substrate R where applicable)
 - `coupling_caps` captured for dominant aggressor/victim pairs
 
 ### Common Issues & Fixes
 | Issue | Fix |
 |-------|-----|
 | Missing coupling on a high-Z net | Field-solve (FastCap) that net; add to the deck |
+| Inductance ignored on high-speed / RF / power return | Extract RLCK (FastHenry / EM solver) and merge into the PEX netlist |
 | Coupling looks large vs specs | Record in `pex.degradation` (advisory); post-layout sign-off decides |
 
 ### Output Required
-- Coupling report (aggressor/victim pairs, `coupling_caps`)
+- Coupling report (aggressor/victim pairs, `coupling_caps`, RLCK/substrate coverage)
 
 ---
 
@@ -130,17 +132,19 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 
 ### Domain Rules
 1. Build the back-annotated PEX netlist (extracted R/C merged onto the LVS-matched devices) targeting the post-layout simulator.
-2. Preserve device/net names so post-layout results map back to the schematic and the `.measure` testbench.
-3. Confirm the PEX netlist size/runtime is tractable; reduce/lump non-critical parasitics if the netlist is too large.
-4. Sign-off extractors (StarRC, Calibre xRC) usually start from the LVS connectivity database: run the LVS/extraction-setup step the PDK recipe provides, then the extractor, then emit the netlist in the post-layout simulator's syntax (`pex.netlist_format`). If the extractor cannot write that syntax directly, use the converter the simulator or the site recipe provides; do not hand-translate.
-5. Sanitise names the target simulator rejects (characters such as `/ : # [ ] .` or a leading digit in extractor-generated instance names, e.g. coupling-capacitor instances) with a scripted, reversible rename; write the map to `pex.name_map`. Rename instances only, never the pin/net names the testbench probes.
-6. Reference the extracted netlist from the testbench with the simulator's include mechanism; do not paste it inline.
-7. Smoke-test the netlist with one short simulation (parse + operating point) before `pex_signoff`.
-8. Report back-annotation coverage = signal nets with parasitics / signal nets in the LVS netlist, as `pex.annotation_coverage_pct` with the missing nets listed. Never hand-edit SPEF/DSPF (including its NAME_MAP) to make it load; regenerate it from the extractor.
-9. Find the site flow generically: ask the infrastructure stage / site recipe for the PDK's LVS-to-extraction runset and the extractor wrapper; if none exists, escalate (`constraint_gap`) instead of improvising one.
+2. **LDE back-annotation verification:** confirm that extracted transistor instances carry layout-extracted Layout-Dependent Effect parameters (`sa`, `sb`, `sd` for LOD; `sca`, `scb`, `scc` for WPE; plus `nf`, `as`/`ad`, `ps`/`pd`) whenever the PDK model supports them — an extracted netlist that drops LDE parameters back to schematic defaults misses real systematic $V_{\text{th}}$/mobility shifts on matched pairs.
+3. Preserve device/net names so post-layout results map back to the schematic and the `.measure` testbench.
+4. Confirm the PEX netlist size/runtime is tractable; reduce/lump non-critical parasitics if the netlist is too large.
+5. Sign-off extractors (StarRC, Calibre xRC) usually start from the LVS connectivity database: run the LVS/extraction-setup step the PDK recipe provides, then the extractor, then emit the netlist in the post-layout simulator's syntax (`pex.netlist_format`). If the extractor cannot write that syntax directly, use the converter the simulator or the site recipe provides; do not hand-translate.
+6. Sanitise names the target simulator rejects (characters such as `/ : # [ ] .` or a leading digit in extractor-generated instance names, e.g. coupling-capacitor instances) with a scripted, reversible rename; write the map to `pex.name_map`. Rename instances only, never the pin/net names the testbench probes.
+7. Reference the extracted netlist from the testbench with the simulator's include mechanism; do not paste it inline.
+8. Smoke-test the netlist with one short simulation (parse + operating point) before `pex_signoff`.
+9. Report back-annotation coverage = signal nets with parasitics / signal nets in the LVS netlist, as `pex.annotation_coverage_pct` with the missing nets listed. Never hand-edit SPEF/DSPF (including its NAME_MAP) to make it load; regenerate it from the extractor.
+10. Find the site flow generically: ask the infrastructure stage / site recipe for the PDK's LVS-to-extraction runset and the extractor wrapper; if none exists, escalate (`constraint_gap`) instead of improvising one.
 
 ### QoR Metrics to Evaluate
 - PEX netlist assembles and name-maps to the schematic
+- LDE parameters (`sa`/`sb`/`sca`/`scb`/`scc`) verified present on extracted MOSFET instances (when supported by PDK)
 - Netlist size/runtime within budget
 - Netlist parses in the target simulator (smoke run passes)
 
@@ -148,12 +152,13 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 | Issue | Fix |
 |-------|-----|
 | Names don't map to testbench | Preserve LVS net names; re-annotate |
+| Extracted FETs missing LDE (`sa`/`sb`/WPE) | Enable LDE/LOD/WPE property extraction in the LVS/PEX deck |
 | Netlist too large to simulate | Lump non-critical R/C; keep coupling on sensitive nets |
 | Simulator rejects extractor instance names | Scripted reversible rename (`pex.name_map`); re-run the smoke test |
 | Extractor cannot write the simulator's syntax | Use the simulator's / site recipe's converter; record `netlist_format` |
 
 ### Output Required
-- Back-annotated PEX netlist + back-annotation map
+- Back-annotated PEX netlist + back-annotation map (including LDE coverage status)
 
 ---
 
@@ -163,8 +168,9 @@ never opens a `spec_violation` fix_request; post-layout sign-off judges the spec
 | Check | Criterion |
 |-------|-----------|
 | Coverage | 100% of routed nets extracted and 100% of signal nets back-annotated (`pex.annotation_coverage_pct`); below 100% fails sign-off |
+| LDE back-annotation | layout-extracted LOD/WPE parameters (`sa`/`sb`/`sca`/`scb`/`scc`) preserved on matched/active FETs where PDK supports them |
 | R/C accuracy | within tolerance vs golden (where available) |
-| Coupling | complete for every listed sensitive net |
+| Coupling | complete for every listed sensitive net (RLCK/substrate included where required) |
 | Netlist | assembles, name-maps, simulatable within budget |
 | RC corners | one netlist per required RC corner in `pex.netlists_by_rc` (`typical` also in `pex.netlist`); any the PDK cannot extract listed in `pex.rc_corners_missing` |
 

@@ -25,8 +25,12 @@ log_path, exit_code = os.path.abspath(sys.argv[1]), int(sys.argv[2])
 with open(log_path, encoding='utf-8', errors='replace') as f:
     text = f.read()
 
-errors   = [l.strip() for l in text.splitlines() if re.search(r'\b(error|fatal|aborted)\b', l, re.I)]
-warnings = [l.strip() for l in text.splitlines() if re.search(r'\bwarning\b', l, re.I)]
+errors   = [l.strip() for l in text.splitlines()
+            if not re.match(r'^\s*Circuit:', l, re.I)
+            and re.search(r'\b(error(?!\s*=)|fatal|aborted)\b', l, re.I)]
+warnings = [l.strip() for l in text.splitlines()
+            if not re.match(r'^\s*Circuit:', l, re.I)
+            and re.search(r'\bwarning\b', l, re.I)]
 nonconv  = bool(re.search(r'(no convergence|singular matrix|iteration limit)', text, re.I))
 
 # Capture ngspice .measure results:  "<name> = <value>"

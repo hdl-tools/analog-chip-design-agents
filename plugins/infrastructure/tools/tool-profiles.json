@@ -11,8 +11,8 @@
   },
   "spice": {
     "class": "spice",
-    "errors": "(?i)\\b(error|fatal|aborted)\\b",
-    "warnings": "(?i)\\bwarning\\b",
+    "errors": "(?i)^(?!\\s*Circuit:).*\\b(error(?!\\s*=)|fatal|aborted)\\b",
+    "warnings": "(?i)^(?!\\s*Circuit:).*\\bwarning\\b",
     "measures": "(?m)^\\s*([A-Za-z_]\\w*)\\s*=\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)(?=[\\s,;]|$)"
   },
   "ngspice": {"extends": "spice", "nonconv": "(?i)(no convergence|singular matrix|iteration limit)"},

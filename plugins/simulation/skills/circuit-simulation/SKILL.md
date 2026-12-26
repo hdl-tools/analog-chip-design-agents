@@ -47,6 +47,7 @@ analog-pipeline-orchestrator.
 - **gnucap** (`gnucap`) — general circuit analysis
 - **Qucs-S** (`qucs-s`) — simulation front-end driving ngspice/Xyce
 - **PySpice** (`python -m PySpice`) — scripted corner/Monte-Carlo orchestration and post-processing
+- **Repo AMS utilities** — `tools/ams_stability.py` (Tian bidirectional loop-gain probe `.subckt tian_probe` & stability metric extractor) and `tools/ams_converter.py` (IEEE 1241/1658 coherent planner, FFT, INL/DNL, Clopper-Pearson MC yield bounds)
 
 ### Proprietary (detect-only — never installed)
 - **Cadence Spectre / Spectre X / APS** (`spectre`) — industry analog simulator
@@ -109,44 +110,49 @@ analog-pipeline-orchestrator.
 ### Domain Rules
 1. Run `.ac` over a decade range spanning DC to ≥ 10× expected GBW.
 2. Measure DC gain, GBW (unity-gain frequency), phase margin, and gain margin.
-3. For feedback blocks, break the loop correctly (e.g. Middlebrook / replica) to get true loop gain. For sampled / PLL loops use PSS+PAC (or the simulator's equivalent) when available; otherwise build L(s) from transistor-extracted Kvco, Icp and loop-filter Z(s) and include **every** pole (bias-mirror / V2I poles inside the VCO, loop-filter poles) — record which method was used.
+3. For feedback blocks, break the loop with **Tian's bidirectional probe** (Spectre `stb` / `iprobe`, or ngspice `tools/ams_stability.py emit-subckt` + `analyze`), which preserves DC bias, loading impedance, and bidirectional Miller/resistive reverse transmission without orientation ambiguity. For fully-differential stages, verify **both** the differential loop and every **CMFB loop** independently. Check for multiple unity-gain crossings or conditional stability (Nyquist encirclement of $-1 + j0$, plus large-signal transient step verification whenever phase dips below $-180^\circ$ before UGF). For sampled / PLL loops use PSS+PAC (or the simulator's equivalent) when available; otherwise build L(s) from transistor-extracted Kvco, Icp and loop-filter Z(s) and include **every** pole (bias-mirror / V2I poles inside the VCO, loop-filter poles) — record which method was used.
 4. Check PSRR/CMRR with the appropriate small-signal injection.
 5. Sweep the loop over every operating condition the SPEC allows, not only the nominal one. For a
    regulator (LDO) that means the full load-current range including minimum / zero load (the
    output pole moves with load) and the output capacitor's full range of capacitance and ESR (the
-   ESR zero moves with it); report PM and GM at each combination and take the worst.
+   ESR zero moves with it), plus dropout voltage at max load; report PM and GM at each combination and take the worst.
+6. For LC or crystal oscillators, run a small-signal negative-resistance AC check across the tuning/crystal band at the worst PVT corner (typically SS/hot/Vmin) and verify $|-R_{\text{neg}}| \ge 3\text{--}5\times R_{\text{tank,loss}}$ for guaranteed startup margin.
 
 ### QoR Metrics to Evaluate
 - DC gain ≥ `design_state.constraints.specs.dc_gain_db`
 - GBW ≥ `design_state.constraints.specs.gbw_hz`
-- Phase margin ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60)
+- Phase margin ≥ `design_state.constraints.specs.phase_margin_deg` (default: 60) on both main and CMFB loops
 - Gain margin ≥ `specs.gain_margin_db` when specified; always report GM, and a loop with no
   phase crossover (GM undefined) is reported as such, not as infinite margin
 - PM/GM met at the worst load / output-cap / ESR combination the SPEC allows
 - PSRR/CMRR ≥ `specs.psrr_db` / `specs.cmrr_db` (when specified)
 
 ### Output Required
-- AC report (gain, GBW, PM, GM, PSRR, CMRR)
+- AC report (gain, GBW, PM, GM, CMFB PM/GM, PSRR, CMRR)
 
 ---
 
 ## Stage: transient
 
 ### Domain Rules
-1. Run large- and small-signal transient: slew, settling, overshoot, step response.
+1. Run large- and small-signal transient: slew, settling, overshoot, step response (including large-signal step stability when a loop is conditionally stable or slew-limited).
 2. Measure settling time to the spec's error band; measure slew rate on both edges.
 3. Use tight `reltol`/`abstol` for settling measurements; verify timestep does not alias.
-4. Start-up, power sequencing, POR and brown-out are verified at `power_up`, across supply ramps and corners; here only confirm the block is in its operating state before measuring.
+4. Start-up, power sequencing, POR and brown-out are verified at `power_up`, across supply ramps and corners (including warm-start with residual node charge and non-monotonic ramps for bandgaps/self-biased references); here only confirm the block is in its operating state before measuring.
 5. Ripple / small-error measurements (e.g. control-voltage ripple, f error): set tight tolerances (e.g. `reltol` ≤ 1e-4, `chgtol` ≤ 1e-18 or the simulator's equivalent) — default tolerances can inflate numerical ripple ~2×. Confirm by tightening once more; the metric must change < 10%.
 6. Closed-loop (`constraints.closed_loop` set): run lock transients for every N in `n_values` and measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`.
+7. **Block-specific transient checks:**
+   - **LDO:** fast load-current step (min ↔ max load) and line-voltage step — measure undershoot, overshoot, and recovery time within the regulation band.
+   - **Comparators:** overdrive-recovery + binary-search dynamic offset test, metastability delay vs tiny overdrive (extract regeneration $\tau_{\text{reg}}$), and input kickback peak/settling into the realistic driving impedance.
+   - **Switched-capacitor stages:** clock-feedthrough / charge-injection pedestal vs input common-mode and amplitude, and verifying settling to $< 0.5\text{ LSB}$ within the active clock phase.
 
 ### QoR Metrics to Evaluate
 - Settling time ≤ `design_state.constraints.specs.settling_ns` (when specified)
-- Slew rate meets spec; overshoot within bound
-- No unexpected oscillation/ringing
+- Slew rate meets spec; overshoot/undershoot within bound
+- No unexpected oscillation/ringing (large-signal step stable)
 
 ### Output Required
-- Transient report (slew, settling, overshoot)
+- Transient report (slew, settling, overshoot, and block-specific transient checks)
 
 ---
 
@@ -155,14 +161,15 @@ analog-pipeline-orchestrator.
 ### Domain Rules
 1. Run `.noise` to get input-referred noise density and integrated noise over the band of interest.
 2. Identify dominant noise contributors (device + flicker vs thermal); report top contributors.
-3. For sampled systems, fold noise correctly (kT/C, aliasing) — document the bandwidth used.
+3. For sampled systems (switched-cap, ADCs, clocked comparators), fold noise correctly (kT/C, aliasing) via PSS+Pnoise (time-average / sampled jitter mode) or transient-noise CDF fitting (`erf` curve for comparator input-referred noise) — document the bandwidth and method used; check sampling aperture jitter against $\text{SNR}_{\text{jitter}} = -20\log_{10}(2\pi f_{\text{in}} \sigma_{t_j})$.
+4. For oscillators/PLLs, integrate SSB phase noise $\mathcal{L}(f)$ over the SPEC offset band $[f_1, f_2]$ to report RMS phase jitter: $\sigma_t = \frac{1}{2\pi f_0}\sqrt{2\int_{f_1}^{f_2} 10^{\mathcal{L}(f)/10}\,df}$.
 
 ### QoR Metrics to Evaluate
 - Input-referred noise ≤ `design_state.constraints.specs.input_noise_nv_rthz` (when specified)
-- Integrated noise / SNR meets the block spec
+- Integrated noise / RMS jitter / SNR meets the block spec
 
 ### Output Required
-- Noise report (density, integrated, top contributors)
+- Noise report (density, integrated noise or RMS jitter, top contributors)
 
 ---
 
@@ -284,8 +291,8 @@ full scale / 2^`resolution_bits`.
 
 ### Domain Rules — dynamic performance (SNR / SNDR / ENOB / SFDR / THD)
 4. **Coherent sampling:** f_in = (M / N)·f_s with M odd and coprime to N and N a power of 2
-   (default N = 4096, or 8192 at ≥ 14 bits). With no coherent setup, use a 4-term Blackman-Harris
-   window and sum the leakage bins. Discard the pipeline latency and start-up samples before the
+   (default N = 4096, or 8192 at ≥ 14 bits); use `tools/ams_converter.py plan-coherent` to pick M and `tools/ams_converter.py fft` / `inl-dnl` to compute IEEE 1241/1658 metrics. With no coherent setup, use a 4-term Blackman-Harris
+   window (`--window bh4`) and sum the leakage bins. Discard the pipeline latency and start-up samples before the
    record.
 5. **Stimulus:** amplitude from the SPEC, default −1 dBFS. Input frequencies are one low f_in and
    one near f_s/2 (Nyquist converters), or across the signal band (oversampled; `bw_hz`, `osr`).
@@ -346,7 +353,7 @@ full scale / 2^`resolution_bits`.
 
 ### Domain Rules
 1. Run **mismatch-only** Monte Carlo at the worst PVT corner of each spec found in `corner_analysis` (`constraints.yield.mc_corners`, default `"worst"`), and/or **global process + local mismatch** MC centered on nominal process (`tt`) across the limiting V/T extremes — never stack global-process MC onto `ss`/`ff`/`sf`/`fs` corners (that double-counts global process variation). Run at least `design_state.constraints.yield.mc_samples` samples per corner (default 200). Specs that share a worst corner share one run. See [§Default sign-off corner set and Monte Carlo policy](../../../meta/skills/analog-pipeline-orchestration/SKILL.md).
-2. Compute mean, sigma, Cpk, and empirical quantiles for offset, gain, PM, and other sensitive specs.
+2. Compute mean, sigma, Cpk, skewness/kurtosis, empirical quantiles, and exact Clopper-Pearson binomial lower yield bounds (`tools/ams_converter.py yield-bounds`) for offset, gain, PM, and other sensitive specs.
 3. Apply the pass rule per spec at its worst corner, with k = `constraints.yield.target_sigma` (default 3): for Gaussian metrics, a min limit passes when mean − k·σ ≥ limit, a max limit when mean + k·σ ≤ limit, a two-sided spec checks both; for non-Gaussian / skewed / extreme-value metrics (e.g. `max |INL|`, lock time, slew), verify empirical quantile / binomial yield bounds rather than assuming normality. A typ-only figure is reported, not gated. Report the yield sigma (the smallest signed margin in σ) and the limiting spec.
 4. A yield miss the testbench cannot resolve is a **`yield`** failure → open a `fix_request`.
 5. When one sample is a long run (e.g. a closed-loop lock transient) and `mc_samples` does not fit the compute budget, run the largest affordable transistor-level MC on the closed-loop metrics, cover the rest with a model-based MC fed by transistor-extracted parameters, and report both sample counts and the resulting confidence; never cut `mc_samples` silently.
