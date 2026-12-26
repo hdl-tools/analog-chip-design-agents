@@ -256,9 +256,10 @@ jobs:
         run: python3 -m pytest tests/ -q
 
   ngspice-smoke:
-    # Runs the one test that drives a real EDA tool: wrap-ngspice.sh on a PDK-independent
-    # divider deck. The tests job above keeps ngspice absent so the wrapper's missing-tool
-    # fallback is still exercised there.
+    # Runs the real-EDA-tool tests driving ngspice via wrap-ngspice.sh / wrap-tool.py
+    # on four PDK-independent decks (divider, Tian op-amp stability -> stage-done evidence,
+    # coherent ADC sampler FFT, and 2-port RF inductor S-parameters). The tests job above
+    # keeps ngspice absent so the wrapper's missing-tool fallback stays covered there.
     name: ngspice smoke (real tool)
     runs-on: ubuntu-latest
 
@@ -279,9 +280,11 @@ jobs:
           pip install --quiet pytest
 
       - name: Run the ngspice smoke test
-        # Fail, rather than pass quietly, if the real-tool test is skipped.
+        # Fail, rather than pass quietly, if the real-tool tests are skipped.
         run: |
           set -o pipefail
           python3 -m pytest tests/test_tool_smoke.py -v -rs | tee smoke.log
           grep -q "test_ngspice_wrapper_runs_divider PASSED" smoke.log
           grep -q "test_ngspice_tian_opamp_to_stage_done_evidence PASSED" smoke.log
+          grep -q "test_ngspice_converter_fft_smoke PASSED" smoke.log
+          grep -q "test_ngspice_rf_inductor_sparam_smoke PASSED" smoke.log

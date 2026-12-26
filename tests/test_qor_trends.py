@@ -149,3 +149,47 @@ def test_db_metrics_regress_on_absolute_change(qor_trends, tmp_path):
     # +0.3 dB NF from 0 dB is +inf %, but below the 0.5 dB threshold
     assert not by["nf_db"]["regressed"] and by["nf_db"]["pct"] == float("inf")
     assert all("none=" not in a for a in alerts)
+
+
+def test_ams_converter_rf_and_chip_pv_metric_directions(qor_trends, tmp_path):
+    mem = tmp_path / "memory"
+    write_experiences(mem, "sim", [
+        {"timestamp": "2026-01-01T00:00:00Z", "design_name": "adc1",
+         "key_metrics": {
+             "enob": 11.4, "sndr_db": 70.5, "snr_db": 72.0, "sfdr_dbc": 82.0,
+             "inl_lsb": -0.3, "dnl_lsb": -0.8, "missing_codes": 0,
+             "gain_margin_db": 14.0, "mu": 1.35, "delta_mag": 0.45,
+             "startup_time_s": 5e-6, "chip_drc_violations": 0,
+             "matching_sigma_pct": 0.4,
+         }},
+        {"timestamp": "2026-01-02T00:00:00Z", "design_name": "adc1",
+         "key_metrics": {
+             "enob": 10.2, "sndr_db": 63.0, "snr_db": 66.0, "sfdr_dbc": 81.0,
+             "inl_lsb": -0.9, "dnl_lsb": 0.2, "missing_codes": 2,
+             "gain_margin_db": 9.0, "mu": 0.92, "delta_mag": 0.80,
+             "startup_time_s": 12e-6, "chip_drc_violations": 4,
+             "matching_sigma_pct": 0.9,
+         }},
+    ])
+    pts = qor_trends.collect_points(str(mem), "adc1", None, None)
+    rows, alerts = qor_trends.summarize(pts, "none", 5.0)
+    by = {r["metric"]: r for r in rows}
+    higher = ("enob", "sndr_db", "snr_db", "sfdr_dbc", "gain_margin_db", "mu")
+    lower = ("inl_lsb", "dnl_lsb", "missing_codes", "delta_mag",
+             "startup_time_s", "chip_drc_violations", "matching_sigma_pct")
+    for m in higher:
+        assert by[m]["direction"] == "higher", f"wrong direction for {m}"
+        assert by[m]["regressed"] is True, f"expected regression for {m}"
+    # sfdr_dbc dropped 1.0 dB (-1.2%, below 5% pct threshold) -> verifies _dbc log threshold
+    assert by["sfdr_dbc"]["regressed"] is True
+    for m in lower:
+        assert by[m]["direction"] == "lower", f"wrong direction for {m}"
+    # Signed magnitude metrics: inl_lsb -0.3 -> -0.9 (|INL| tripled) regresses;
+    # dnl_lsb -0.8 -> +0.2 (|DNL| shrank 4x) improved -> must NOT regress.
+    assert by["inl_lsb"]["regressed"] is True
+    assert by["dnl_lsb"]["regressed"] is False
+    for m in ("missing_codes", "delta_mag", "startup_time_s",
+              "chip_drc_violations", "matching_sigma_pct"):
+        assert by[m]["regressed"] is True, f"expected regression for {m}"
+    assert len(alerts) == 12
+

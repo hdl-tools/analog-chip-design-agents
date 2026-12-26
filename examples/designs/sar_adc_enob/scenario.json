@@ -1,0 +1,18 @@
+{
+  "name": "sar_adc_enob",
+  "description": "Multi-supply 12-bit SAR ADC near-Nyquist SFDR/ENOB violation. circuit-simulation opens a fix_request (default route -> circuit-design) tracing HD3 to sampling-switch Ron nonlinearity. Switching to a bootstrapped sampling switch closes SFDR >= 75 dBc and ENOB >= 10.5 bits on the first re-validation cycle.",
+  "servicer_responses": {
+    "fr_sar_adc_001": {
+      "fixed_on_iteration": 1,
+      "diff_summary": "Replaced transmission-gate sampler with bootstrapped NMOS switch (constant Vgs across input swing) and added bottom-plate dummy switch. Coherent FFT now measures SFDR = 81.2 dBc, ENOB = 11.1 bits at SS/125C/Vmin.",
+      "files_changed": ["sch/sar_adc_th.sch", "netlist/sar_adc_top.spice"]
+    }
+  },
+  "checkpoint_approvals": ["tapeout_signoff"],
+  "expect": {
+    "outcome": "signoff",
+    "cross_domain_iterations": 1,
+    "servicer": "circuit-design-orchestrator",
+    "revalidator": "circuit-simulation-orchestrator"
+  }
+}

@@ -526,4 +526,22 @@ def test_p2_review_regression_fixes(tmp_path: Path):
     with pytest.raises(ValueError):
         gmid_lut.size_device({0.18: [{"gm_id": 10.0, "id_w_uA_um": 20.0, "gm_gds": 25.0, "ft_ghz": 40.0, "vdsat_mv": 200.0}]}, l_um=0.18, target_gm_id=10.0, target_id_ua=-5.0)
 
+    # 9. rf_sparam CLI --passivity-tol and --stability-tol control Touchstone rounding boundary
+    # Lossless through-line perturbed by 2e-8 (simulating 8-digit ASCII Touchstone rounding):
+    rounded_thru = tmp_path / "rounded_thru.s2p"
+    rounded_thru.write_text("# GHZ S RI R 50\n1.0  0.0 0.0  1.00000002 0.0  1.00000002 0.0  0.0 0.0\n")
+    res_strict = subprocess.run(
+        [sys.executable, str(TOOLS / "rf_sparam.py"), str(rounded_thru),
+         "--passivity-tol", "1e-9", "--stability-tol", "1e-9"],
+        capture_output=True, text=True, check=True,
+    )
+    out_strict = json.loads(res_strict.stdout)
+    assert out_strict["passive"] is False and out_strict["unconditionally_stable"] is False
+    res_default = subprocess.run(
+        [sys.executable, str(TOOLS / "rf_sparam.py"), str(rounded_thru)],
+        capture_output=True, text=True, check=True,
+    )
+    out_default = json.loads(res_default.stdout)
+    assert out_default["passive"] is True and out_default["unconditionally_stable"] is True
+
 

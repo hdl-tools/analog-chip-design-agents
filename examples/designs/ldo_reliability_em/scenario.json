@@ -1,0 +1,18 @@
+{
+  "name": "ldo_reliability_em",
+  "description": "LDO pass-FET DC metal and via-array EM violation. reliability-orchestrator opens a fix_request with failure_class=reliability and route_to=custom-layout. custom-layout widens the M4/M5 drain strap and expands the V3 via stack to a redundant 4x4 array; re-validation routes back to reliability-orchestrator and passes on the first cycle.",
+  "servicer_responses": {
+    "fr_ldo_em_001": {
+      "fixed_on_iteration": 1,
+      "diff_summary": "Widened M_pass drain runner to 10 um parallel M4/M5 straps and expanded V3/V4 stacks to redundant 4x4 via arrays. DC EM margin now +28% at 125C max load after PEX re-extraction.",
+      "files_changed": ["layout/ldo_top.gds", "layout/ldo_pass_strap_report.md"]
+    }
+  },
+  "checkpoint_approvals": [],
+  "expect": {
+    "outcome": "signoff",
+    "cross_domain_iterations": 1,
+    "servicer": "custom-layout-orchestrator",
+    "revalidator": "reliability-orchestrator"
+  }
+}

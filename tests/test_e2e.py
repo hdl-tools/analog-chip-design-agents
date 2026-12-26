@@ -17,7 +17,10 @@ import pytest
 DESIGNS = Path(__file__).resolve().parents[1] / "examples" / "designs"
 
 
-@pytest.mark.parametrize("design", ["ldo_pm", "lna_nf"])
+ALL_DESIGNS = ["ldo_pm", "lna_nf", "sar_adc_enob", "ldo_reliability_em"]
+
+
+@pytest.mark.parametrize("design", ALL_DESIGNS)
 def test_example_design_reaches_signoff(run_pipeline, design):
     state, scenario = run_pipeline.load_design(DESIGNS / design)
     result = run_pipeline.run(state, scenario, validate=True)
@@ -35,18 +38,12 @@ def test_example_design_reaches_signoff(run_pipeline, design):
     assert final["pipeline_session_id"] is None
 
 
-def test_routing_matches_scenario_expectation(run_pipeline):
-    # lna_nf must route to em-modeling (Phase 7) and re-validate via rf-design.
-    state, scenario = run_pipeline.load_design(DESIGNS / "lna_nf")
+@pytest.mark.parametrize("design", ALL_DESIGNS)
+def test_routing_matches_scenario_expectation(run_pipeline, design):
+    state, scenario = run_pipeline.load_design(DESIGNS / design)
     fr = state["fix_requests"][0]
     assert run_pipeline.servicer_for(fr) == scenario["expect"]["servicer"]
     assert run_pipeline.revalidator_for(fr) == scenario["expect"]["revalidator"]
-
-    # ldo_pm has no route_to -> default circuit-design servicer.
-    state2, scenario2 = run_pipeline.load_design(DESIGNS / "ldo_pm")
-    fr2 = state2["fix_requests"][0]
-    assert "route_to" not in fr2
-    assert run_pipeline.servicer_for(fr2) == "circuit-design-orchestrator"
 
 
 def test_iteration_cap_escalates_non_converging(run_pipeline):
@@ -90,13 +87,15 @@ def test_intake_halts_on_preexisting_pending_approval(run_pipeline):
     assert result["cross_domain_iterations"] == 0
 
 
-def test_emitted_history_entries_are_schema_valid(run_pipeline):
+@pytest.mark.parametrize("design", ALL_DESIGNS)
+def test_emitted_history_entries_are_schema_valid(run_pipeline, design):
     jsonschema = pytest.importorskip("jsonschema")
     schema = json.loads((Path(__file__).resolve().parents[1]
                          / "docs" / "design_state.schema.json").read_text())
     validator = jsonschema.Draft202012Validator(schema)
 
-    state, scenario = run_pipeline.load_design(DESIGNS / "ldo_pm")
+    state, scenario = run_pipeline.load_design(DESIGNS / design)
+    assert not list(validator.iter_errors(state))
     result = run_pipeline.run(state, scenario, validate=True)
     # Final state (with all appended history entries) validates clean.
     assert not list(validator.iter_errors(result["state"]))

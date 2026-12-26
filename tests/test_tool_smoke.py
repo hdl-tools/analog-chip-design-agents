@@ -1,11 +1,13 @@
-"""Real open-source tool smoke test (ngspice via the infrastructure wrapper).
+"""Real open-source tool smoke tests (ngspice via the infrastructure wrappers).
 
 Exercises the actual EDA-tool path — ``plugins/infrastructure/tools/wrap-ngspice.sh``
-running a tiny, PDK-independent deck — rather than only detecting the tool. The
-ngspice-dependent test is skipped where the binary is unavailable; CI's
-``ngspice-smoke`` job installs ngspice and fails if that test is skipped, while the
-main pytest job runs without it so the missing-tool fallback stays covered. An
-always-on guard still verifies the worked example and wrapper are present and wired.
+and ``wrap-tool.py`` running four PDK-independent decks (divider, Tian op-amp loop
+stability -> ``tools/ams_stability.py`` -> ``stage-done.py --evidence``, coherent ADC
+sampler FFT -> ``tools/ams_converter.py``, and 2-port spiral inductor S-parameters ->
+``tools/rf_sparam.py --inductor``). The ngspice-dependent tests are skipped where the
+binary is unavailable; CI's ``ngspice-smoke`` job installs ngspice and fails if any of
+them is skipped, while the main pytest job runs without it so the missing-tool fallback
+stays covered. An always-on guard verifies all decks and wrappers are present and wired.
 """
 
 from __future__ import annotations
@@ -25,14 +27,20 @@ WRAP = REPO / "plugins" / "infrastructure" / "tools" / "wrap-ngspice.sh"
 WRAP_TOOL = REPO / "plugins" / "infrastructure" / "tools" / "wrap-tool.py"
 STAGE_DONE = REPO / "plugins" / "infrastructure" / "tools" / "stage-done.py"
 AMS_STABILITY = REPO / "tools" / "ams_stability.py"
+AMS_CONVERTER = REPO / "tools" / "ams_converter.py"
+RF_SPARAM = REPO / "tools" / "rf_sparam.py"
 DECK = REPO / "examples" / "designs" / "ldo_pm" / "smoke" / "divider.sp"
 TIAN_DECK = REPO / "examples" / "designs" / "ldo_pm" / "smoke" / "opamp_tian.sp"
+ADC_DECK = REPO / "examples" / "designs" / "sar_adc_enob" / "smoke" / "adc_sampler_fft.sp"
+IND_DECK = REPO / "examples" / "designs" / "lna_nf" / "smoke" / "inductor_sparam.sp"
 
 
 def test_smoke_example_and_wrapper_present():
-    # Always runs — keeps the worked example and wrapper from silently disappearing.
+    # Always runs — keeps the worked examples and wrapper from silently disappearing.
     assert DECK.is_file(), f"missing smoke deck: {DECK}"
     assert TIAN_DECK.is_file(), f"missing Tian op-amp smoke deck: {TIAN_DECK}"
+    assert ADC_DECK.is_file(), f"missing ADC FFT smoke deck: {ADC_DECK}"
+    assert IND_DECK.is_file(), f"missing RF inductor S-param smoke deck: {IND_DECK}"
     assert WRAP.is_file(), f"missing wrapper: {WRAP}"
     assert os.access(WRAP, os.X_OK), f"wrapper not executable: {WRAP}"
 
@@ -164,6 +172,68 @@ def test_ngspice_tian_opamp_to_stage_done_evidence(tmp_path: Path):
         cwd=str(fail_dir), capture_output=True, text=True, timeout=30,
     )
     assert sd_fail.returncode != 0, "stage-done should refuse sim_signoff when measured PM < spec"
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice not installed")
+def test_ngspice_converter_fft_smoke(tmp_path: Path):
+    """Real ngspice coherent sampler transient -> tools/ams_converter.py fft."""
+    env = dict(os.environ, WRAP_LOG_DIR=str(tmp_path / "logs"))
+    res = subprocess.run(
+        ["bash", str(WRAP), "-b", str(ADC_DECK)],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode == 0, f"wrap-ngspice failed:\n{res.stdout}\n{res.stderr}"
+    payload = json.loads(res.stdout)
+    assert payload["status"] == "PASS", payload
+    assert payload["summary"]["convergence"] is True
+
+    raw = (tmp_path / "adc_samples.txt").read_text().splitlines()
+    samples = [float(line.split()[1]) for line in raw if line.strip()][:256]
+    assert len(samples) == 256
+    samp_json = tmp_path / "samples.json"
+    samp_json.write_text(json.dumps(samples))
+
+    fft_res = subprocess.run(
+        [sys.executable, str(AMS_CONVERTER), "fft", str(samp_json),
+         "--fs", "10e6", "--full-scale-vpp", "2.0", "--window", "rect"],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    fft = json.loads(fft_res.stdout)
+    assert fft["fundamental_bin"] == 17
+    assert fft["max_spur_bin"] == 51  # 3 * 17 = HD3
+    assert abs(fft["sfdr_db"] - 69.89) < 0.5
+    assert abs(fft["thd_db"] - (-69.89)) < 0.5
+    assert 10.8 < fft["enob"] < 11.5
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice not installed")
+def test_ngspice_rf_inductor_sparam_smoke(tmp_path: Path):
+    """Real ngspice 2-port spiral inductor AC -> Touchstone .s2p -> tools/rf_sparam.py --inductor."""
+    env = dict(os.environ, WRAP_LOG_DIR=str(tmp_path / "logs"))
+    res = subprocess.run(
+        ["bash", str(WRAP), "-b", str(IND_DECK)],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode == 0, f"wrap-ngspice failed:\n{res.stdout}\n{res.stderr}"
+    payload = json.loads(res.stdout)
+    assert payload["status"] == "PASS", payload
+    assert payload["summary"]["convergence"] is True
+
+    s2p = tmp_path / "inductor.s2p"
+    s2p.write_text("# HZ S RI R 50\n" + (tmp_path / "inductor_s2p_ri.txt").read_text())
+
+    rf_res = subprocess.run(
+        [sys.executable, str(RF_SPARAM), str(s2p), "--inductor"],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    rep = json.loads(rf_res.stdout)
+    assert rep["passive"] is True
+    assert rep["reciprocal"] is True
+    assert rep["unconditionally_stable"] is True
+    ind = rep["inductor"]
+    assert abs(ind["l_low_freq_nh"] - 2.0) < 0.1
+    assert abs(ind["srf_ghz"] - 4.91) < 0.15
+    assert ind["peak_q"] > 5.0
 
 
 @pytest.mark.skipif(shutil.which("ngspice") is not None,

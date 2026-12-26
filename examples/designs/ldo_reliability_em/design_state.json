@@ -1,0 +1,74 @@
+{
+  "format_version": "1.0",
+  "design_name": "example_ldo_em",
+  "created_at": "2026-03-10T10:00:00Z",
+  "updated_at": "2026-03-10T10:00:00Z",
+  "cross_domain_iteration_count": 0,
+  "pipeline_session_id": null,
+  "pipeline_config": {
+    "max_cross_domain_iterations": 3,
+    "checkpoints": []
+  },
+  "pending_approval": null,
+  "approved_checkpoints": [],
+  "constraints": {
+    "supply": { "vdd_v": 3.3, "vss_v": 0.0 },
+    "supplies": [
+      { "name": "VIN", "vdd_v": 3.3, "vss_v": 0.0, "voltage_pct": [-10, 0, 10] },
+      { "name": "VOUT_REG", "vdd_v": 1.8, "vss_v": 0.0, "voltage_pct": [-5, 0, 5] }
+    ],
+    "specs": { "phase_margin_deg": 60, "power_mw": 15.0 },
+    "pdk": "gf180mcu"
+  },
+  "fix_requests": [
+    {
+      "id": "fr_ldo_em_001",
+      "created_at": "2026-03-10T11:00:00Z",
+      "updated_at": "2026-03-10T11:00:00Z",
+      "created_by": "reliability-orchestrator",
+      "failure_class": "reliability",
+      "retry_strategy": "refine",
+      "route_to": "custom-layout",
+      "analysis_name": "em_analysis",
+      "spec_or_metric": "em_margin_pct",
+      "corner": "tt_125C_vmax",
+      "waveform_path": "reliability/em/pass_fet_branch_currents.csv",
+      "log_path": "reliability/logs/em_analysis_125C.log",
+      "suspected_circuit": {
+        "block": "ldo_pass_stage",
+        "device": "M_pass drain M4 strap & V3 via stack",
+        "netlist": "pex/ldo_top_rcworst.spice",
+        "schematic_ref": "layout/ldo_top.gds"
+      },
+      "summary": "DC EM margin -18% on M_pass M4 drain strap and V3 via stack at 125C max load",
+      "expected_behavior": "em_margin_pct >= 10% on all metal segments and redundant via arrays at 125C",
+      "observed_behavior": "M4 drain runner width 4 um carries 1.18x DC EM limit; single-row V3 vias exceed per-via current limit under crowding",
+      "session_id": "ps20260310_100000",
+      "status": "open",
+      "circuit_response": null,
+      "history": [
+        {
+          "timestamp": "2026-03-10T11:00:00Z",
+          "agent": "reliability-orchestrator",
+          "from_status": null,
+          "to_status": "open",
+          "note": "Metal and via-array EM violation found in em_analysis; routed to custom-layout"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "timestamp": "2026-03-10T11:00:00Z",
+      "agent": "reliability-orchestrator",
+      "stage": "em_analysis",
+      "decision": "escalate",
+      "confidence": "high",
+      "failure_class": "reliability",
+      "retry_strategy": "refine",
+      "suggested_next_step": "escalate",
+      "reason": "DC EM margin -18% on M_pass drain strap and V3 via stack — fix_request routed to custom-layout",
+      "constraint_ref": "reliability.em_margin_pct"
+    }
+  ]
+}
