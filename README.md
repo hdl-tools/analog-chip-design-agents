@@ -179,6 +179,27 @@ stateDiagram-v2
 
 ---
 
+## Engineering Utilities & Worked Examples
+
+Pure Python standard-library utilities under [`tools/`](tools/) keep math-heavy AMS/RF sign-off calculations deterministic and reusable across simulators:
+
+| Tool | Purpose |
+|------|---------|
+| [`tools/ams_stability.py`](tools/ams_stability.py) | Tian bidirectional loop-gain probe (`.subckt tian_probe` emitter, ngspice `wrdata` parser, exact DC gain / UGF / PM / GM & positive-feedback / sweep-range checks) |
+| [`tools/ams_converter.py`](tools/ams_converter.py) | IEEE 1241/1658 coherent `M/N` planner, `rect`/`hann`/`bh4` FFT (SNR/SNDR/ENOB/SFDR/THD with aliased harmonics), DAC & ADC ramp/sine INL/DNL, and Clopper-Pearson MC yield bounds |
+| [`tools/rf_sparam.py`](tools/rf_sparam.py) | Touchstone `.s2p` (`RI`/`MA`/`DB`) full-band Rollett $K$/$\lvert\Delta\rvert$, Edwards-Sinsky $\mu$/$\mu'$, $I - S^H S$ passivity eigenvalues, reciprocity, and differential inductor $L$/peak $Q$/SRF |
+| [`tools/gmid_lut.py`](tools/gmid_lut.py) | `gm/Id` lookup-table 1D/bilinear transistor sizing, Pelgrom differential-pair & current-mirror mismatch calculators, and canonical ngspice characterization deck emitter |
+| [`tools/qor_trends.py`](tools/qor_trends.py) | Multi-run QoR trend tracking and regression alerting across analog, RF, converter, reliability, and chip-PV metrics |
+
+Worked cross-domain scenarios and PDK-independent `ngspice` smoke decks live under [`examples/designs/`](examples/designs/):
+
+- **`ldo_pm`** — LDO error-amp phase-margin fix loop (`circuit-simulation` → `circuit-design`), plus real `ngspice` divider and two-stage Miller Tian loop-stability smoke decks (`smoke/divider.sp`, `smoke/opamp_tian.sp`).
+- **`lna_nf`** — RF LNA noise-figure passive-Q fix loop (`rf-design` → `em-modeling`), plus real `ngspice` 2-port spiral inductor S-parameter smoke deck (`smoke/inductor_sparam.sp`).
+- **`sar_adc_enob`** — Multi-supply (`AVDD`/`DVDD`) 12-bit SAR ADC SFDR/ENOB fix loop (`circuit-simulation` → `circuit-design`), plus real `ngspice` coherent sampler nonlinearity FFT smoke deck (`smoke/adc_sampler_fft.sp`).
+- **`ldo_reliability_em`** — Multi-supply LDO metal & via-array EM fix loop (`reliability` → `custom-layout` via `failure_class: reliability`).
+
+---
+
 ## Documentation
 
 | Doc | What's in it |

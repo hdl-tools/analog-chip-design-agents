@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added (AMS/RF utilities, worked examples, and real-tool smoke tests)
+
+- **Reusable pure-stdlib AMS/RF utilities under `tools/`.**
+  - `tools/ams_stability.py` — exact orientation-invariant Tian bidirectional loop-gain formula, `.subckt tian_probe` emitter, ngspice `wrdata` parser, DC gain / UGF / symmetric leading & lagging PM / arbitrary odd-180° GM extraction, and positive-feedback / truncated-sweep guards.
+  - `tools/ams_converter.py` — IEEE 1241/1658 coherent `M/N` planner, radix-2 FFT (`rect`/`hann`/`bh4`) with aliased harmonics 2..H (SNR, SNDR, ENOB, SFDR, THD), DAC & ADC ramp/sine histogram endpoint/best-fit INL/DNL, and Monte Carlo Gaussian $C_{pk}$ + exact Clopper-Pearson binomial lower yield bounds.
+  - `tools/rf_sparam.py` — Touchstone `.s2p` (`RI`/`MA`/`DB`) full-band Rollett $K$/$|\Delta|$, Edwards-Sinsky $\mu$/$\mu'$ (including unilateral $|S_{11}|, |S_{22}| \le 1$ guards), exact $I - S^H S$ passivity eigenvalues, reciprocity, and differential inductor $L$/peak $Q$/SRF extraction.
+  - `tools/gmid_lut.py` — `gm/Id` lookup-table 1D/bilinear transistor sizing, Pelgrom differential-pair & current-mirror mismatch calculators, and canonical ngspice characterization deck emitter.
+- **Worked example scenarios.** Added `examples/designs/sar_adc_enob/` (multi-supply `constraints.supplies[]` + 12-bit `constraints.converter` SFDR/ENOB fix loop) and `examples/designs/ldo_reliability_em/` (`failure_class: reliability` → `custom-layout` → `reliability-orchestrator` EM/via-array fix loop), validated end-to-end in `tests/test_e2e.py`.
+- **Expanded `ngspice-smoke` CI job.** In addition to `divider.sp`, `validate.yml` now runs and enforces three real-`ngspice` AMS/RF flows: two-stage Miller op-amp Tian stability → `tools/ams_stability.py` → `stage-done.py --evidence` (`opamp_tian.sp`), coherent ADC sampler nonlinearity → `tools/ams_converter.py fft` (`adc_sampler_fft.sp`), and 2-port spiral inductor S-parameter extraction → `tools/rf_sparam.py --inductor` (`inductor_sparam.sp`).
+- **Python packaging metadata.** Added `pyproject.toml` (`pytest` & `jsonschema` dev extras).
+
+### Changed (sign-off gates, tool profiles, methodology, and QoR trends)
+
+- **Hardened `stage-done.py` sign-off gates.** Direction-aware metric checks across both `design_state` and `--metrics`, magnitude checks for signed offset/INL/DNL, strict KLayout DRC vs LVS evidence, multi-corner worst-case aggregation, failure-status refusal, and complete upstream sign-off invalidation.
+- **Expanded `tool-profiles.json` and shell wrappers.** Fixed SPICE/Spectre measure and `Circuit:` title-line error regexes, split Calibre DRC/LVS/PEX/PERC profiles, added 18+ AMS/RF/PV/EM/characterization tool profiles, moved `f10 -b` to profile-driven `ensure_args`, and updated all seven `wrap-*.sh` scripts to emit `profile` and `summary_json`.
+- **Methodology, schema, and QoR trends.** Stopped double-counting global-process Monte Carlo on `ss`/`ff` corners and added non-Gaussian quantile / Clopper-Pearson guidance; resolved the `analog-architecture` fix-request servicing deadlock; aligned `speed_derate` (`1.5`); corrected open-source tooling claims (SV-RNM, XSPICE `d_cosim`, ngspice transient noise, MCP adapters); added `constraints.supplies[]` and `reliability`/`matching` failure classes to both byte-identical `design_state.schema.json` copies; deepened 9 AMS/RF domain skills (Tian/CMFB/Nyquist, bandgap/comparator/SC/oscillator/LDO, LDE `sa`/`sb`/`sca`/`scb`/`scc`, LVS `VIRTUAL CONNECT` & `m`/`nf`, RLCK & package/bondwire models, via-array & AC RMS/peak EM, open-PDK aging/SHE/PERC boundary, UPF/IBIS/DFT-ATB views); and extended `tools/qor_trends.py` for converter, stability, RF, power-up, matching, and chip-PV metrics.
+
 ### Added (CI)
 
 - **ngspice smoke job.** `validate.yml` gains an `ngspice-smoke` job that installs ngspice and

@@ -10,7 +10,7 @@ Checks across every frequency point in a 2-port Touchstone file:
   - Optional spiral-inductor differential/single-ended L, Q(f), peak Q, and SRF
 
 Usage:
-  python3 tools/rf_sparam.py path/to/network.s2p [--inductor]
+  python3 tools/rf_sparam.py path/to/network.s2p [--inductor] [--passivity-tol 1e-6] [--stability-tol 1e-6]
 """
 
 from __future__ import annotations
@@ -138,7 +138,8 @@ def _signed_div_or_inf(num: float, denom: float) -> float:
 def analyze_s2p(
     parsed: dict,
     *,
-    passivity_tol: float = 1e-9,
+    passivity_tol: float = 1e-6,
+    stability_tol: float = 1e-6,
     extract_inductor: bool = False,
 ) -> dict:
     """Compute stability (K, |Delta|, mu, mu'), passivity, reciprocity, and optional inductor Q/SRF."""
@@ -184,14 +185,14 @@ def analyze_s2p(
         max_abs_delta = max(max_abs_delta, abs_delta)
 
         # Necessary & sufficient unconditional stability (including unilateral |S11|,|S22|<=1):
-        # K >= 1, |Delta| <= 1, mu >= 1, mu' >= 1, |S11| <= 1, |S22| <= 1 (1e-9 boundary slack).
+        # K >= 1, |Delta| <= 1, mu >= 1, mu' >= 1, |S11| <= 1, |S22| <= 1 (with Touchstone rounding slack).
         if not (
-            k >= 1.0 - 1e-9
-            and abs_delta <= 1.0 + 1e-9
-            and mu >= 1.0 - 1e-9
-            and mu_p >= 1.0 - 1e-9
-            and abs(s11) <= 1.0 + 1e-9
-            and abs(s22) <= 1.0 + 1e-9
+            k >= 1.0 - stability_tol
+            and abs_delta <= 1.0 + stability_tol
+            and mu >= 1.0 - stability_tol
+            and mu_p >= 1.0 - stability_tol
+            and abs(s11) <= 1.0 + stability_tol
+            and abs(s22) <= 1.0 + stability_tol
         ):
             uncond_all = False
 
@@ -275,11 +276,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Touchstone .s2p stability, passivity, and inductor analyzer")
     ap.add_argument("s2p_file", type=Path)
     ap.add_argument("--inductor", action="store_true", help="Also extract differential inductor L, peak Q, and SRF")
-    ap.add_argument("--passivity-tol", type=float, default=1e-9)
+    ap.add_argument("--passivity-tol", type=float, default=1e-6)
+    ap.add_argument("--stability-tol", type=float, default=1e-6)
     args = ap.parse_args(argv)
 
     parsed = parse_touchstone_s2p(args.s2p_file)
-    report = analyze_s2p(parsed, passivity_tol=args.passivity_tol, extract_inductor=args.inductor)
+    report = analyze_s2p(
+        parsed,
+        passivity_tol=args.passivity_tol,
+        stability_tol=args.stability_tol,
+        extract_inductor=args.inductor,
+    )
     print(json.dumps(report, indent=2))
     return 0
 

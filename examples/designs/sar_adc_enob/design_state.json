@@ -1,0 +1,87 @@
+{
+  "format_version": "1.0",
+  "design_name": "example_sar_adc_12b",
+  "created_at": "2026-03-10T09:00:00Z",
+  "updated_at": "2026-03-10T09:00:00Z",
+  "cross_domain_iteration_count": 0,
+  "pipeline_session_id": null,
+  "pipeline_config": {
+    "max_cross_domain_iterations": 3,
+    "checkpoints": ["tapeout_signoff"]
+  },
+  "pending_approval": null,
+  "approved_checkpoints": [],
+  "constraints": {
+    "supply": { "vdd_v": 1.8, "vss_v": 0.0 },
+    "supplies": [
+      { "name": "AVDD", "vdd_v": 1.8, "vss_v": 0.0, "voltage_pct": [-5, 0, 5] },
+      { "name": "DVDD", "vdd_v": 1.2, "vss_v": 0.0, "voltage_pct": [-10, 0, 10] }
+    ],
+    "specs": { "power_mw": 2.5 },
+    "converter": {
+      "type": "adc",
+      "resolution_bits": 12,
+      "fs_hz": 10000000,
+      "inl_lsb_max": 1.0,
+      "dnl_lsb_max": 0.5,
+      "inl_definition": "endpoint",
+      "no_missing_codes": true,
+      "enob_min": 10.5,
+      "enob_reference": "full_scale",
+      "sndr_db_min": 65.0,
+      "sfdr_dbc_min": 75.0,
+      "thd_db_max": -72.0
+    },
+    "pdk": "sky130"
+  },
+  "fix_requests": [
+    {
+      "id": "fr_sar_adc_001",
+      "created_at": "2026-03-10T09:45:00Z",
+      "updated_at": "2026-03-10T09:45:00Z",
+      "created_by": "circuit-simulation-orchestrator",
+      "failure_class": "spec_violation",
+      "retry_strategy": "refine",
+      "analysis_name": "converter_characterization",
+      "spec_or_metric": "sfdr_dbc",
+      "corner": "ss_125C_vmin",
+      "waveform_path": "sim/fft/sar_adc_nyquist_ss_125C_vmin.json",
+      "log_path": "sim/logs/converter_char_ss_125C_vmin.log",
+      "suspected_circuit": {
+        "block": "track_and_hold",
+        "device": "M_sw_in (sampling switch)",
+        "netlist": "netlist/sar_adc_top.spice",
+        "schematic_ref": "sch/sar_adc_th.sch"
+      },
+      "summary": "Near-Nyquist SFDR 68.4 dBc (HD3-limited) at SS/125C/Vmin — below 75 dBc target",
+      "expected_behavior": "SFDR >= 75 dBc and ENOB >= 10.5 bits across corners at near-Nyquist fin",
+      "observed_behavior": "Coherent 4096-pt FFT via tools/ams_converter.py shows HD3 = -68.4 dBc and ENOB = 10.1 bits due to signal-dependent Ron of transmission-gate sampler",
+      "session_id": "ps20260310_090000",
+      "status": "open",
+      "circuit_response": null,
+      "history": [
+        {
+          "timestamp": "2026-03-10T09:45:00Z",
+          "agent": "circuit-simulation-orchestrator",
+          "from_status": null,
+          "to_status": "open",
+          "note": "SFDR/ENOB violation found in converter_characterization stage"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "timestamp": "2026-03-10T09:45:00Z",
+      "agent": "circuit-simulation-orchestrator",
+      "stage": "converter_characterization",
+      "decision": "escalate",
+      "confidence": "high",
+      "failure_class": "spec_violation",
+      "retry_strategy": "refine",
+      "suggested_next_step": "escalate",
+      "reason": "SFDR 68.4 dBc < 75 dBc target at SS/125C/Vmin — fix_request opened for sampling switch",
+      "constraint_ref": "converter.sfdr_dbc_min"
+    }
+  ]
+}

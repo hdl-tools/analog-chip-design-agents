@@ -54,24 +54,37 @@ def resolve_memory_dir(explicit=None):
 # Direction of "better" for known metrics. Metrics not listed are still trended,
 # but no regression alert is raised for them (direction unknown).
 HIGHER_IS_BETTER = {
-    "dc_gain_db", "gbw_hz", "phase_margin_deg", "worst_pm_deg", "psrr_db", "cmrr_db",
-    "gain_db", "iip3_dbm", "p1db_dbm", "pae_pct", "k_factor", "mc_yield_sigma",
-    "em_margin", "em_margin_pct", "q_factor", "srf_ghz", "functional_coverage_pct",
-    "rnm_coverage_pct", "sim_speedup_x", "lib_arcs", "corners_covered",
+    "dc_gain_db", "worst_gain_db", "gbw_hz", "phase_margin_deg", "pm_deg", "worst_pm_deg",
+    "gain_margin_db", "gm_db", "psrr_db", "cmrr_db",
+    "gain_db", "iip3_dbm", "p1db_dbm", "pae_pct", "k_factor", "mu", "mu_prime",
+    "mc_yield_sigma", "em_margin", "em_margin_pct", "q_factor", "srf_ghz",
+    "snr_db", "sndr_db", "enob", "enob_fs", "sfdr_dbc", "sfdr_db",
+    "functional_coverage_pct", "rnm_coverage_pct", "sim_speedup_x",
+    "lib_arcs", "corners_covered",
 }
 LOWER_IS_BETTER = {
-    "input_noise", "input_noise_nv_rthz", "power_mw", "nf_db", "area_um2",
+    "input_noise", "input_noise_nv_rthz", "power_mw", "power_w", "nf_db", "area_um2",
     "ir_drop_pct", "offset_mv", "offset_mv_max", "phase_noise_dbc_hz", "evm_pct",
     "spec_degradation_pct", "fit_error_pct", "char_error_pct", "model_error_pct",
-    "thd_db", "s11_db", "top_lvs_errors", "lvs_errors", "drc_violations",
-    "antenna_violations", "esd_violations", "connect_rule_errors",
-    "rnm_mismatch_count", "regression_failures", "failing_corners", "coupling_caps",
+    "thd_db", "s11_db", "delta_mag", "inl_lsb", "dnl_lsb", "missing_codes",
+    "settling_ns", "startup_time_s", "inrush_peak_a", "lock_time_s", "ripple_v",
+    "f_err_ppm", "matching_sigma_pct", "convergence_failures",
+    "top_lvs_errors", "lvs_errors", "drc_violations", "erc_errors", "antenna_violations",
+    "esd_violations", "chip_drc_violations", "chip_erc_violations",
+    "chip_antenna_violations", "connect_rule_errors", "rnm_mismatch_count",
+    "regression_failures", "failing_corners", "coupling_caps",
+}
+
+# Signed metrics where regression depends on |value| growing rather than raw signed value.
+MAGNITUDE_METRICS = {
+    "inl_lsb", "dnl_lsb", "offset_mv", "offset_mv_max", "f_err_ppm",
 }
 
 # Headline metrics surfaced first (docs/PLAN.md §10), when present in the data.
 HEADLINE = [
-    "dc_gain_db", "phase_margin_deg", "worst_pm_deg", "input_noise", "power_mw",
-    "nf_db", "gain_db", "iip3_dbm", "mc_yield_sigma", "area_um2", "em_margin",
+    "dc_gain_db", "phase_margin_deg", "worst_pm_deg", "gain_margin_db", "input_noise",
+    "power_mw", "enob", "sndr_db", "sfdr_dbc", "inl_lsb", "nf_db", "gain_db",
+    "iip3_dbm", "mu", "mc_yield_sigma", "area_um2", "em_margin", "em_margin_pct",
     "ir_drop_pct", "top_lvs_errors", "ams_sim_pass", "connect_rule_errors",
 ]
 
@@ -177,8 +190,13 @@ def summarize(points, group_by, threshold_pct, threshold_db=0.5):
     for (metric, key) in sorted(groups, key=lambda mk: (metric_sort_key(mk[0]), mk[1])):
         series = groups[(metric, key)]  # already time-sorted from collect_points
         first, last = series[0]["value"], series[-1]["value"]
-        delta = last - first
-        pct = (delta / abs(first) * 100.0) if first else math.copysign(float("inf"), delta) if delta else 0.0
+        if metric in MAGNITUDE_METRICS:
+            cmp_first, cmp_last = abs(first), abs(last)
+            delta = cmp_last - cmp_first
+            pct = (delta / cmp_first * 100.0) if cmp_first else math.copysign(float("inf"), delta) if delta else 0.0
+        else:
+            delta = last - first
+            pct = (delta / abs(first) * 100.0) if first else math.copysign(float("inf"), delta) if delta else 0.0
         dirn = direction(metric)
         big = abs(delta) >= threshold_db if is_log_metric(metric) else abs(pct) >= threshold_pct
         regressed = False
