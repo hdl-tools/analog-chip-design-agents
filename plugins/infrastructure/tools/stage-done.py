@@ -3,7 +3,7 @@
 
 usage: stage-done --agent A --stage S --decision proceed|escalate|abandoned|await_approval
                   --confidence high|medium|low [--failure-class C] [--retry R] [--next N]
-                  [--reason TEXT] [--constraint-ref KEY] [--domain D] [--metrics JSON]
+                  [--reason TEXT] [--constraint-ref KEY] [--domain D] [--metrics JSON|@FILE]
                   [--produced FILE ...] [--used FILE ...] [--evidence FILE ...] [--memory-root DIR]
        stage-done --verify FILE ...   (exit 3 if a file differs from its recorded hash)
 
@@ -28,7 +28,10 @@ requires_simulation and numeric t_slew_s < closed_loop.lock_time_max_s (exit 3 o
 a re-budget needs a new architecture_signoff before topology_selection, which in turn must follow
 the latest sign-off before device_sizing; sim_signoff needs every requires_simulation figure
 non-null (and not `<k>_source: analytic`) in each sim.closed_loop row, and tapeout_signoff the same
-in each post_layout.closed_loop row. device_sizing and design_review
+in each post_layout.closed_loop row; both refuse a row with pass=false. tapeout_signoff also needs
+netlist_reduction in each row, and full_netlist_check.agree=true when any row is reduced.
+pv_signoff needs density_disposition pass (with measured density_pct inside min/max_rule_pct)
+or waived_to_chip_fill. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
 pending_approval is null (service it, or escalate).
@@ -172,9 +175,38 @@ def gate(state, stage, decision, metrics=None):
             return [f"{where} must be a list of rows (one per lock point/corner)"]
         if req and not rows:
             return [f"{where} rows missing: requires_simulation figures need simulated values"]
-        return [f"{where} row {i}: {k} not simulated" for i, r in enumerate(rows or [])
-                for k in req if not isinstance(r, dict) or r.get(k) is None
-                or r.get(k + "_source") == "analytic"]
+        rows = rows or []
+        bad = [f"{where} row {i}: {k} not simulated" for i, r in enumerate(rows)
+               for k in req if not isinstance(r, dict) or r.get(k) is None
+               or r.get(k + "_source") == "analytic"]
+        bad += [f"{where} row {i} ({r.get('corner')}, N={r.get('n')}) has pass=false: a failing "
+                "case is not sign-off; fix it or escalate" for i, r in enumerate(rows)
+                if isinstance(r, dict) and r.get("pass") is False]
+        if stage == "tapeout_signoff":
+            red = [r.get("netlist_reduction") if isinstance(r, dict) else None for r in rows]
+            bad += [f"{where} row {i}: netlist_reduction missing: state \"none\" (full extracted "
+                    "netlist) or the reduction used" for i, x in enumerate(red) if not x]
+            if any(x and x != "none" for x in red) and \
+                    get(state, "post_layout.full_netlist_check.agree") is not True:
+                bad.append("rows use a reduced netlist but post_layout.full_netlist_check.agree is not "
+                           "true: run the worst case(s) on the full extracted netlist and compare")
+        return bad
+    if stage == "pv_signoff":
+        pv = get(state, "physical_verification") or get(state, "pv") or {}
+        disp, dens = pv.get("density_disposition"), pv.get("density_pct")
+        if disp not in ("pass", "waived_to_chip_fill"):
+            return [f"physical_verification.density_disposition is {disp!r}: run the density checks "
+                    "and set pass or waived_to_chip_fill"]
+        if disp == "pass":
+            lo = dens.get("min_rule_pct") if isinstance(dens, dict) else None
+            layers = {k: v for k, v in (dens or {}).items() if k not in ("min_rule_pct", "max_rule_pct")}
+            hi = dens.get("max_rule_pct") if isinstance(dens, dict) else None
+            if not num(lo) or not layers or not all(num(v) for v in layers.values()):
+                return ["density pass needs measured physical_verification.density_pct {layer: pct, "
+                        "min_rule_pct: N}: a rulecheck reported NOT EXECUTED is not a pass"]
+            return [f"density {k} {v:g}% outside [{lo:g}, {hi if num(hi) else 100:g}]%"
+                    for k, v in layers.items() if v < lo or (num(hi) and v > hi)]
+        return []
     if stage not in ("architecture_signoff", "topology_selection"):
         return []
     if not (get(state, "constraints.closed_loop") or get(state, "architecture.loop_budget")):
@@ -389,7 +421,11 @@ def parse_metrics(text):
     if not text:
         return {}
     try:
+        if text.startswith("@"):  # --metrics @file.json: no shell quoting of JSON
+            text = Path(text[1:]).read_text(encoding="utf-8")
         m = json.loads(text)
+    except OSError as e:
+        raise Refused(f"--metrics file not readable: {e}")
     except ValueError as e:
         raise Refused(f"--metrics is not valid JSON: {e}")
     if not isinstance(m, dict):

@@ -153,7 +153,7 @@ Matching, dummy, guard-ring and shielding rules below apply equally to scripted 
 
 ### Domain Rules
 1. Route matched/differential nets with equal length and symmetric layer usage; shield sensitive and bias lines with grounded guard traces.
-2. Width-size power/bias routing for EM and IR; keep bias lines low-impedance.
+2. Width-size power/bias routing for EM and IR; keep bias lines low-impedance. Give loop-filter caps and charge-pump sources a wide, short return to one ground tie point (a few Ω; meet any `return_r_max_ohm` from circuit-design): a thin, long return tree turns every switching edge into control-voltage ripple.
 3. Avoid routing aggressors over victims; insert shielding or spacing where coupling matters.
 4. Keep antenna ratios within PDK limits as you route (defer diode insertion to finishing).
 

@@ -192,7 +192,8 @@ def test_pipeline_exit_gate_cannot_be_renamed_around(tmp_path, stage):
 
 def test_signoff_needs_passing_evidence(tmp_path):
     mem = tmp_path / "mem"
-    (tmp_path / "design_state.json").write_text("{}")
+    (tmp_path / "design_state.json").write_text(
+        json.dumps({"physical_verification": {"density_disposition": "waived_to_chip_fill"}}))
     args = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed"]
     res, out = _stage_done(args, tmp_path, mem)
     assert res.returncode == 3 and "no --evidence" in out["unmet_signoff"][0], out
@@ -229,6 +230,9 @@ def test_metrics_must_match_evidence(tmp_path):
     assert res.returncode == 3 and "disagrees" in out["unmet_signoff"][0], out
     res, out = _stage_done(args + ["--metrics", '{"pm_deg": 48}'], tmp_path, mem)
     assert res.returncode == 0, out
+    (tmp_path / "m.json").write_text('{"pm_deg": 61}')  # @file form, no shell quoting
+    res, out = _stage_done(args + ["--metrics", f"@{tmp_path / 'm.json'}"], tmp_path, mem)
+    assert res.returncode == 3 and "disagrees" in out["unmet_signoff"][0], out
 
 
 # ---- stage-done: memory records --------------------------------------------------------------
@@ -257,7 +261,7 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
     st = {"format_version": "1.0",
           "architecture": {"loop_budget": {"requires_simulation": ["pm_deg"]}},
           "post_layout": {"closed_loop": [{"corner": "ss", "n": 40, "pm_deg": 52,
-                                           "pm_deg_source": "analytic"}]}}
+                                           "pm_deg_source": "analytic", "netlist_reduction": "none"}]}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     ev = str(_evidence(tmp_path))
     args = ["--agent", "post-layout-signoff-orchestrator", "--stage", "tapeout_signoff",
@@ -267,3 +271,50 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
     st["post_layout"]["closed_loop"][0]["pm_deg_source"] = "loop_gain_ac"
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     assert _stage_done(args, tmp_path, mem)[0].returncode == 0
+
+
+def _tapeout(tmp_path, row, extra=None):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    st = {"post_layout": {"closed_loop": [dict({"corner": "ss", "n": 5, "pass": True}, **row)], **(extra or {})}}
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    args = ["--agent", "post-layout-signoff-orchestrator", "--stage", "tapeout_signoff",
+            "--decision", "proceed", "--evidence", str(_evidence(tmp_path))]
+    return _stage_done(args, tmp_path, mem)
+
+
+def test_tapeout_signoff_refuses_a_failing_row(tmp_path):
+    """R7: 12/12 rows failed ripple, yet nothing stopped a proceed."""
+    res, out = _tapeout(tmp_path, {"pass": False, "netlist_reduction": "none"})
+    assert res.returncode == 3 and "pass=false" in res.stdout, out
+
+
+def test_tapeout_signoff_on_reduced_netlist_needs_full_netlist_agreement(tmp_path):
+    """R6/R7: an Elmore/MOR-reduced netlist locked where the full extraction did not."""
+    res, _ = _tapeout(tmp_path, {})
+    assert res.returncode == 3 and "netlist_reduction missing" in res.stdout
+    res, _ = _tapeout(tmp_path, {"netlist_reduction": "elmore_tau_1ps"})
+    assert res.returncode == 3 and "full_netlist_check" in res.stdout
+    res, _ = _tapeout(tmp_path, {"netlist_reduction": "elmore_tau_1ps"},
+                      {"full_netlist_check": {"agree": False}})
+    assert res.returncode == 3
+    res, out = _tapeout(tmp_path, {"netlist_reduction": "elmore_tau_1ps"},
+                        {"full_netlist_check": {"agree": True}})
+    assert res.returncode == 0, out
+    assert _tapeout(tmp_path, {"netlist_reduction": "none"})[0].returncode == 0
+
+
+@pytest.mark.parametrize("pv,ok", [
+    ({}, False),
+    ({"density_disposition": "pass"}, False),                       # R7: "pass" with no run behind it
+    ({"density_disposition": "pass", "density_pct": {"M1": 3.0, "min_rule_pct": 30}}, False),
+    ({"density_disposition": "pass", "density_pct": {"M1": 35.0, "M2": 41.0, "min_rule_pct": 30}}, True),
+    ({"density_disposition": "waived_to_chip_fill"}, True),
+])
+def test_pv_signoff_density_needs_measured_numbers(tmp_path, pv, ok):
+    mem = tmp_path / "mem"
+    (tmp_path / "design_state.json").write_text(json.dumps({"physical_verification": pv}))
+    args = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed",
+            "--evidence", str(_evidence(tmp_path))]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert (res.returncode == 0) == ok, out

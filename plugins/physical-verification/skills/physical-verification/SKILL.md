@@ -148,7 +148,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ### Domain Rules
 1. Verify metal/poly density within the PDK window (per layer, per window); flag under/over-filled regions.
 2. Run available DFM / recommended-rule checks; report (do not necessarily block) recommended-rule hits.
-3. Route density fixes to custom-layout finishing (fill add/remove).
+3. Route density fixes to custom-layout finishing (fill add/remove). A density rulecheck reported NOT EXECUTED is not a pass: set the deck's density switch and re-run. Record measured per-layer `physical_verification.density_pct` with `min_rule_pct` (and `max_rule_pct`); `stage-done` refuses `pv_signoff` with `density_disposition: pass` without them.
 4. Set `physical_verification.density_disposition`: `pass` when in window; `waived_to_chip_fill` when the spec says the block is a hard macro filled at chip level (normal for macros: record the per-layer numbers, open no fix_request, and confirm fill-exclude markers cover matched/high-Z nets); otherwise `fail` and open a fix_request.
 
 ### QoR Metrics to Evaluate

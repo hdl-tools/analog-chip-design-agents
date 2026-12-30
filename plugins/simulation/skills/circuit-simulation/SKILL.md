@@ -138,7 +138,7 @@ analog-pipeline-orchestrator.
 3. Use tight `reltol`/`abstol` for settling measurements; verify timestep does not alias.
 4. Check startup/power-on behaviour for biased blocks.
 5. Ripple / small-error measurements (e.g. control-voltage ripple, f error): set tight tolerances (e.g. `reltol` ≤ 1e-4, `chgtol` ≤ 1e-18 or the simulator's equivalent) — default tolerances can inflate numerical ripple ~2×. Confirm by tightening once more; the metric must change < 10%.
-6. Closed-loop (`constraints.closed_loop` set): run lock transients for every N in `n_values` and measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`.
+6. Closed-loop (`constraints.closed_loop` set): run lock transients for every N in `n_values` and measure lock time (to `lock_window_ppm`), ripple, f error and power from `.measure`. Drive reference and feedback clocks with a realistic edge (≥ 50 ps, or through the real driver/divider): a sub-ps ideal edge spikes the loop-filter ground and inflates ripple. Ripple is peak-to-peak of the control voltage after lock, unfiltered unless the spec names a bandwidth.
 
 ### QoR Metrics to Evaluate
 - Settling time ≤ `design_state.constraints.specs.settling_ns` (when specified)

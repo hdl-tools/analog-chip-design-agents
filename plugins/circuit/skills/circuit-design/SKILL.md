@@ -106,6 +106,10 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
    need **both**: `node_cap_f` on each stage node and range at `speed_derate` (a ring sized
    at 5 fF/node has extracted at 19–27 fF/node and lost 1.6× in frequency). Minimum-cap sizing that passes only
    without the margin is a fail. If the key is absent, record a WARN.
+   `node_cap_f` is lumped C only and misses wire resistance: for edge/pulse nets (PFD latches
+   and reset path, divider stages, CP switch gates) also run the worst corner × N closed loop
+   with an RC π per net (e.g. 200 Ω between two `node_cap_f`/2 caps) and confirm reset pulses
+   still fire. A PFD that passed at 5 fF lumped latched on its extracted RC.
 8. Phase margin of any feedback loop must come from a loop model with **every** pole,
    including bias-mirror / V2I poles inside a VCO and the loop-filter poles — not a
    first-order block model.
