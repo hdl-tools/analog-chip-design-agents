@@ -846,6 +846,24 @@ def test_architecture_cannot_widen_its_own_contract(tmp_path):
     assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
 
 
+def test_contract_widening_is_caught_at_any_stage(tmp_path):
+    """R8 G92: re-budget recorded as signal_chain_budgeting skipped the architecture_signoff check."""
+    lb = {"t_slew_s": 1e-6, "contract": {"icp_a": [2.55e-6, 3.45e-6]}, "requires_simulation": ["pm_deg"],
+          "requires_simulation_recipes": {"pm_deg": {"stage": "sim_signoff"}}}
+    st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["architecture"]["loop_budget"]["contract"]["icp_a"] = [2.3e-6, 4e-6]
+    for stage in ("signal_chain_budgeting", "biasing"):
+        res, out = _sd(tmp_path, st, stage)
+        assert res.returncode == 3 and any("widened" in u for u in out["unmet_signoff"]), out
+    st["pending_approval"] = {"status": "approved", "approved_by": "user", "approved_at": "t1"}
+    assert _sd(tmp_path, st, "signal_chain_budgeting")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["pending_approval"] = None
+    assert _sd(tmp_path, st, "biasing")[0].returncode == 0
+
+
 def test_design_review_refuses_a_provisional_lvs_device_map(tmp_path):
     """R7 G84: a device map inferred from deck files reached PV unverified."""
     m = tmp_path / "map.json"

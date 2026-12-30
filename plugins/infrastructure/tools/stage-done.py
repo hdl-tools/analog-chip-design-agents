@@ -931,9 +931,7 @@ def record(a, path, root):
     user_ok = (isinstance(pa, dict) and pa.get("status") == "approved" and pa.get("approved_by") == "user"
                and bool(pa.get("approved_at")) and pa.get("approved_at") != state.get("spec_frozen_approval"))
     if a.decision == "proceed" and not user_ok:
-        unmet += spec_loosened(state)
-        if a.stage == "architecture_signoff":
-            unmet += contract_widened(state)
+        unmet += spec_loosened(state) + contract_widened(state)
     unmet += ev_bad
     if unmet:
         return {"ok": False, "unmet_signoff": unmet}, 3
@@ -970,7 +968,7 @@ def record(a, path, root):
         state["spec_frozen"] = json.loads(json.dumps(state["constraints"]))
         if user_ok:
             state["spec_frozen_approval"] = pa.get("approved_at")
-    if a.decision == "proceed" and a.stage == "architecture_signoff":
+    if a.decision == "proceed" and (a.stage == "architecture_signoff" or (user_ok and state.get("contract_frozen"))):
         lb = get(state, "architecture.loop_budget") or {}
         state["contract_frozen"] = json.loads(json.dumps({"contract": lb.get("contract") or {},
                                                           "guard": guard(lb)}))
