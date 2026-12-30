@@ -34,7 +34,11 @@ pv_signoff needs density_disposition pass (with measured density_pct inside min/
 or waived_to_chip_fill. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
-pending_approval is null (service it, or escalate).
+pending_approval is null (service it, or escalate). Any other proceed is refused while
+pending_approval is unresolved (status not approved/rejected). A later architecture_signoff that
+widens a contract range or cuts a loop_budget *derate*/*margin* frozen at the previous one needs a
+user-approved pending_approval. design_review proceed needs the lvs_device_map JSON to carry
+verified=true and verified_by.
 It also upserts this run's line in <MEM>/<domain>/experiences.jsonl and <MEM>/<domain>/run_state.md.
 Exit codes: 0 recorded; 2 usage error; 3 refused (stale file, unmet gate, bad input or state).
 """
@@ -140,10 +144,30 @@ def out_of_contract(contract, metrics):
     return bad
 
 
-def gate(state, stage, decision, metrics=None):
+def device_map_unverified(state, root):
+    """The LVS device map circuit-design records must say how it was checked against the deck."""
+    p = get(state, "pdk.lvs_device_map") or get(state, "circuit.lvs_device_map")
+    if not isinstance(p, str):
+        return []
+    try:
+        m = json.loads((Path(root or ".") / p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [f"lvs_device_map {p} not readable JSON"]
+    if isinstance(m, dict) and m.get("verified") is True and m.get("verified_by"):
+        return []
+    return [f"lvs_device_map {p} is not verified: set verified=true and verified_by (the deck DEVICE "
+            "statements or the LVS run each name was checked against); an inferred map is provisional"]
+
+
+def gate(state, stage, decision, metrics=None, root=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
+    pa = state.get("pending_approval")
+    if isinstance(pa, dict) and pa.get("status") not in ("approved", "rejected") \
+            and stage not in PIPELINE_EXIT:
+        return [f"pending_approval ({pa.get('type')}: {pa.get('constraint_ref') or pa.get('reason')}) "
+                "is unresolved: no stage proceeds until the user answers it"]
     hist = state.get("history") or []
     if not isinstance(hist, list):
         return ["history must be a list"]
@@ -151,7 +175,8 @@ def gate(state, stage, decision, metrics=None):
         return ["topology_selection not recorded after the latest architecture_signoff: "
                 "record it (gated) before device_sizing"]
     if stage in ("device_sizing", "design_review"):
-        return out_of_contract(get(state, "architecture.loop_budget.contract"), metrics or {})
+        bad = device_map_unverified(state, root) if stage == "design_review" else []
+        return bad + out_of_contract(get(state, "architecture.loop_budget.contract"), metrics or {})
     if stage == "topology_selection" and last(hist, ("architecture_signoff",)) < last(hist, BUDGET):
         return ["architecture re-budgeted after its last architecture_signoff: "
                 "re-run architecture_signoff before topology_selection"]
@@ -257,6 +282,33 @@ def spec_loosened(state):
             bad.append(f"constraints.{k} relaxed {old:g} -> {new:g} after spec_capture: a spec limit is "
                        "the user's; restore it, or escalate via pending_approval for the user to relax it")
     return bad
+
+
+def contract_widened(state):
+    """loop_budget.contract ranges widened, or a *derate*/*margin* guard-band cut, since the last
+    architecture_signoff froze them. Only the user widens what downstream stages were sized to."""
+    frozen = state.get("contract_frozen")
+    if not isinstance(frozen, dict):
+        return []
+    lb = get(state, "architecture.loop_budget") or {}
+    bad = []
+    for k, old in (frozen.get("contract") or {}).items():
+        new = (lb.get("contract") or {}).get(k)
+        if isinstance(old, list) and isinstance(new, list) and len(old) == len(new) == 2 \
+                and all(num(x) for x in old + new) and (new[0] < old[0] or new[1] > old[1]):
+            bad.append(f"contract {k} widened {old} -> {new} after architecture_signoff")
+    now = dict(leaves(lb))
+    for k, old in leaves(frozen.get("guard") or {}):
+        new = now.get(k)
+        if num(old) and num(new) and new < old:
+            bad.append(f"loop_budget.{k} cut {old:g} -> {new:g} after architecture_signoff")
+    return [b + ": fit the design to the contract, or escalate via pending_approval for the user "
+            "to approve the re-budget" for b in bad]
+
+
+def guard(lb):
+    return {k: v for k, v in leaves(lb) if num(v) and ("derate" in k.rsplit(".", 1)[-1]
+                                                       or "margin" in k.rsplit(".", 1)[-1])}
 
 
 def needs_evidence(stage, decision):
@@ -447,12 +499,14 @@ def record(a, path, root):
     missing = [f for f in a.produced if not Path(f).is_file()]
     if missing:
         raise Refused(f"--produced files not found: {missing}")
-    unmet = gate(state, a.stage, a.decision, metrics)
+    unmet = gate(state, a.stage, a.decision, metrics, root)
     pa = state.get("pending_approval") or {}
     user_ok = (pa.get("status") == "approved" and pa.get("approved_by") == "user"
                and pa.get("approved_at") != state.get("spec_frozen_approval"))
     if a.decision == "proceed" and not user_ok:
         unmet += spec_loosened(state)
+        if a.stage == "architecture_signoff":
+            unmet += contract_widened(state)
     evidence = []
     if a.evidence or needs_evidence(a.stage, a.decision):
         evidence, ev_bad = check_evidence(a.evidence, metrics)
@@ -492,6 +546,10 @@ def record(a, path, root):
         state["spec_frozen"] = json.loads(json.dumps(state["constraints"]))
         if user_ok:
             state["spec_frozen_approval"] = pa.get("approved_at")
+    if a.decision == "proceed" and a.stage == "architecture_signoff":
+        lb = get(state, "architecture.loop_budget") or {}
+        state["contract_frozen"] = json.loads(json.dumps({"contract": lb.get("contract") or {},
+                                                          "guard": guard(lb)}))
     state["updated_at"] = now.isoformat()
     write_state(path, state)
     out = {"ok": True, "history_len": len(state["history"]), "memory": entry["memory_record"],

@@ -318,3 +318,49 @@ def test_pv_signoff_density_needs_measured_numbers(tmp_path, pv, ok):
             "--evidence", str(_evidence(tmp_path))]
     res, out = _stage_done(args, tmp_path, mem)
     assert (res.returncode == 0) == ok, out
+
+
+def _sd(tmp_path, st, stage, agent="a"):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed"], tmp_path, mem)
+
+
+def test_no_stage_proceeds_past_an_unresolved_escalation(tmp_path):
+    """R7 G79: architecture.signoff stayed true and downstream ran while its escalation was pending."""
+    st = {"pending_approval": {"type": "escalation", "status": "pending", "constraint_ref": "fr-1"}}
+    res, out = _sd(tmp_path, st, "biasing")
+    assert res.returncode == 3 and "unresolved" in out["unmet_signoff"][0], out
+    assert _sd(tmp_path, st, "pipeline_complete")[0].returncode == 0
+    st["pending_approval"].update(status="approved", approved_by="user", approved_at="t1")
+    assert _sd(tmp_path, st, "biasing")[0].returncode == 0
+
+
+def test_architecture_cannot_widen_its_own_contract(tmp_path):
+    """R7 G78: two re-budgets widened Kvco to fit silicon and proposed cutting the derate."""
+    lb = {"t_slew_s": 1e-6, "contract": {"kvco": [250e6, 450e6]}, "requires_simulation": ["pm_deg"],
+          "requires_simulation_recipes": {"pm_deg": {"stage": "sim_signoff"}}, "vco": {"speed_derate": 1.5}}
+    st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["architecture"]["loop_budget"]["contract"]["kvco"] = [300e6, 450e6]  # narrowing is fine
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["architecture"]["loop_budget"]["contract"]["kvco"] = [300e6, 1e9]
+    st["architecture"]["loop_budget"]["vco"]["speed_derate"] = 1.34
+    res, out = _sd(tmp_path, st, "architecture_signoff")
+    assert res.returncode == 3 and len(out["unmet_signoff"]) == 2, out
+    st["pending_approval"] = {"status": "approved", "approved_by": "user", "approved_at": "t1"}
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+
+
+def test_design_review_refuses_a_provisional_lvs_device_map(tmp_path):
+    """R7 G84: a device map inferred from deck files reached PV unverified."""
+    m = tmp_path / "map.json"
+    st = {"pdk": {"lvs_device_map": "map.json"}}
+    m.write_text(json.dumps({"status": "inferred from deck files, unverified", "map": {}}))
+    res, out = _sd(tmp_path, st, "design_review")
+    assert res.returncode == 3 and "not verified" in out["unmet_signoff"][0], out
+    m.write_text(json.dumps({"verified": True, "verified_by": "deck DEVICE MN(N) MP(P)", "map": {}}))
+    assert _sd(tmp_path, st, "design_review")[0].returncode == 0

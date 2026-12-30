@@ -205,6 +205,7 @@ analog-pipeline-orchestrator.
 3. Estimate yield sigma vs `design_state.constraints.yield.target_sigma`; report the limiting spec.
 4. A yield miss the testbench cannot resolve is a **`yield`** failure → open a `fix_request`.
 5. When one sample is a long run (e.g. a closed-loop lock transient) and `mc_samples` does not fit the compute budget, run the largest affordable transistor-level MC on the closed-loop metrics, cover the rest with a model-based MC fed by transistor-extracted parameters, and report both sample counts and the resulting confidence; never cut `mc_samples` silently.
+6. Process corners are not Monte-Carlo: a yield sigma read off ss/ff treated as ±3σ is a corner bound. Record `mc_method` (`transistor_mc`, `model_mc` or `corner_bound`) and the sample count next to `mc_yield_sigma`; `corner_bound` does not close yield. Re-run MC whenever the netlist it sampled changes.
 
 ### QoR Metrics to Evaluate
 - Yield sigma ≥ `design_state.constraints.yield.target_sigma` (default: 3)

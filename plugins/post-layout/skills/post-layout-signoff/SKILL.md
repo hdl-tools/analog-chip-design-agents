@@ -65,6 +65,7 @@ opens a `fix_request` routed to custom-layout (parasitic reduction) or circuit-d
 4. A derived netlist (MOR-reduced SPEF, back-annotated LCKT) is valid only for the extraction it came from: record its source path and sha256 next to it and rebuild it whenever `pex.netlist` changes; never load a reduced netlist whose recorded source hash differs from the current `pex.netlist`.
 5. Sign off on the full extracted netlist. A reduced netlist (Elmore/MOR) is for sweeps only: write `netlist_reduction` (`"none"` or the method) in every `post_layout.closed_loop` row; when any row is reduced, run the worst case(s) on the full netlist and record `post_layout.full_netlist_check = {cases, agree}` (agree: same lock/fail outcome and metrics within 10 %). `stage-done` refuses `tapeout_signoff` otherwise, and refuses any row with `pass: false`. A reduced netlist once locked where the full one did not.
 6. Keep the pre-layout clock edge rates (realistic, not ideal sub-ps edges) so ripple is compared like-for-like.
+7. If `pex.netlist` does not load in the sign-off simulator, open a fix_request to parasitic-extraction (`pex.netlist_format`); never write your own netlist converter here.
 
 ### QoR Metrics to Evaluate
 - PEX netlist + testbench assemble and name-map

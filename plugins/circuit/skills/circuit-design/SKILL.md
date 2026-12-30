@@ -181,7 +181,9 @@ with explicit QoR gates and loop-back criteria enforced by the circuit-design or
    model names are the deck's extracted names, not the simulator's: read them from
    `pdk.lvs_device_map` (simulation model → deck device name, e.g. `nmos_sim → N`), which
    circuit-design records from the deck's device statements on first use. The `.SUBCKT` pin
-   list must contain every top-level port, including trim/test pins.
+   list must contain every top-level port, including trim/test pins. Write `verified: true` and
+   `verified_by` (the deck DEVICE statements or LVS run each name was checked against) in the map
+   only after checking; an inferred map is provisional and `stage-done` refuses `design_review`.
 8. A defect in a netlist generator/exporter script is a circuit-design fault: fix the generator
    here; no other agent patches it.
 
