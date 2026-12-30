@@ -229,6 +229,9 @@ def test_metrics_must_match_evidence(tmp_path):
     assert res.returncode == 3 and "disagrees" in out["unmet_signoff"][0], out
     res, out = _stage_done(args + ["--metrics", '{"pm_deg": 48}'], tmp_path, mem)
     assert res.returncode == 0, out
+    (tmp_path / "m.json").write_text('{"pm_deg": 61}')  # @file form, no shell quoting
+    res, out = _stage_done(args + ["--metrics", f"@{tmp_path / 'm.json'}"], tmp_path, mem)
+    assert res.returncode == 3 and "disagrees" in out["unmet_signoff"][0], out
 
 
 # ---- stage-done: memory records --------------------------------------------------------------
@@ -258,7 +261,7 @@ def test_tapeout_signoff_refuses_analytic_post_layout_pm(tmp_path):
           "pipeline_config": {"required_signoffs": ["tapeout_signoff"]},
           "architecture": {"loop_budget": {"requires_simulation": ["pm_deg"]}},
           "post_layout": {"closed_loop": [{"corner": "ss", "n": 40, "pm_deg": 52,
-                                           "pm_deg_source": "analytic"}]}}
+                                           "pm_deg_source": "analytic", "netlist_reduction": "none"}]}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     ev = str(_evidence(tmp_path))
     args = ["--agent", "post-layout-signoff-orchestrator", "--stage", "tapeout_signoff",
@@ -604,7 +607,8 @@ def test_pv_signoff_checks_violations_and_requires_drc_and_lvs_evidence(tmp_path
 
     st = {"format_version": "1.0",
           "physical_verification": {"drc_violations": 0, "lvs_errors": 0, "antenna_violations": 0,
-                                    "density_disposition": "pass"}}
+                                    "density_disposition": "pass",
+                                    "density_pct": {"M1": 35.0, "min_rule_pct": 30}}}
     (tmp_path / "design_state.json").write_text(json.dumps(st))
     base = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed"]
     # DRC evidence alone without LVS evidence must be refused
@@ -759,3 +763,95 @@ def test_spec_loosened_catches_boolean_converter_relaxation(tmp_path):
     assert res.returncode == 3 and any("no_missing_codes" in u for u in out["unmet_signoff"]), out
 
 
+def _pl(tmp_path, row, extra=None):
+    return _tapeout(tmp_path, {"pipeline_config": {"required_signoffs": ["tapeout_signoff"]},
+                               "post_layout": {"closed_loop": [dict({"corner": "ss", "n": 5, "pass": True}, **row)],
+                                               **(extra or {})}})
+
+
+def test_tapeout_signoff_refuses_a_failing_row(tmp_path):
+    """R7: 12/12 rows failed ripple, yet nothing stopped a proceed."""
+    res, out = _pl(tmp_path, {"pass": False, "netlist_reduction": "none"})
+    assert res.returncode == 3 and "pass=false" in res.stdout, out
+
+
+def test_tapeout_signoff_on_reduced_netlist_needs_full_netlist_agreement(tmp_path):
+    """R6/R7: an Elmore/MOR-reduced netlist locked where the full extraction did not."""
+    res, _ = _pl(tmp_path, {})
+    assert res.returncode == 3 and "netlist_reduction missing" in res.stdout
+    res, _ = _pl(tmp_path, {"netlist_reduction": "elmore_tau_1ps"})
+    assert res.returncode == 3 and "full_netlist_check" in res.stdout
+    res, _ = _pl(tmp_path, {"netlist_reduction": "elmore_tau_1ps"},
+                      {"full_netlist_check": {"agree": False}})
+    assert res.returncode == 3
+    res, out = _pl(tmp_path, {"netlist_reduction": "elmore_tau_1ps"},
+                        {"full_netlist_check": {"agree": True}})
+    assert res.returncode == 0, out
+    assert _pl(tmp_path, {"netlist_reduction": "none"})[0].returncode == 0
+
+
+@pytest.mark.parametrize("pv,ok", [
+    ({}, False),
+    ({"density_disposition": "pass"}, False),                       # R7: "pass" with no run behind it
+    ({"density_disposition": "pass", "density_pct": {"M1": 3.0, "min_rule_pct": 30}}, False),
+    ({"density_disposition": "pass", "density_pct": {"M1": 35.0, "M2": 41.0, "min_rule_pct": 30}}, True),
+    ({"density_disposition": "waived_to_chip_fill"}, True),
+])
+def test_pv_signoff_density_needs_measured_numbers(tmp_path, pv, ok):
+    mem = tmp_path / "mem"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _exe(bindir, "calibre", 'if [[ "$1" == "-lvs" ]]; then echo "   CORRECT"; else echo "--- TOTAL RULECHECKS EXECUTED = 40"; echo "--- TOTAL RESULTS GENERATED = 0 (0)"; fi\n')
+    evs = [_run(["--", "calibre", f, "r.tvf"], tmp_path, [bindir])[1]["summary_json"] for f in ("-drc", "-lvs")]
+    pv = {"drc_violations": 0, "lvs_errors": 0, "antenna_violations": 0, **pv}
+    (tmp_path / "design_state.json").write_text(json.dumps({"physical_verification": pv}))
+    args = ["--agent", "physical-verification-orchestrator", "--stage", "pv_signoff", "--decision", "proceed",
+            "--evidence", *evs]
+    res, out = _stage_done(args, tmp_path, mem)
+    assert (res.returncode == 0) == ok, out
+
+
+def _sd(tmp_path, st, stage, agent="a"):
+    mem = tmp_path / "mem"
+    mem.mkdir(exist_ok=True)
+    (tmp_path / "design_state.json").write_text(json.dumps(st))
+    return _stage_done(["--agent", agent, "--stage", stage, "--decision", "proceed"], tmp_path, mem)
+
+
+def test_no_stage_proceeds_past_an_unresolved_escalation(tmp_path):
+    """R7 G79: architecture.signoff stayed true and downstream ran while its escalation was pending."""
+    st = {"pending_approval": {"type": "escalation", "status": "pending", "constraint_ref": "fr-1"}}
+    res, out = _sd(tmp_path, st, "biasing")
+    assert res.returncode == 3 and "unresolved" in out["unmet_signoff"][0], out
+    assert _sd(tmp_path, st, "pipeline_complete")[0].returncode == 0
+    st["pending_approval"].update(status="approved", approved_by="user", approved_at="t1")
+    assert _sd(tmp_path, st, "biasing")[0].returncode == 0
+
+
+def test_architecture_cannot_widen_its_own_contract(tmp_path):
+    """R7 G78: two re-budgets widened Kvco to fit silicon and proposed cutting the derate."""
+    lb = {"t_slew_s": 1e-6, "contract": {"kvco": [250e6, 450e6]}, "requires_simulation": ["pm_deg"],
+          "requires_simulation_recipes": {"pm_deg": {"stage": "sim_signoff"}}, "vco": {"speed_derate": 1.5}}
+    st = {"constraints": {"closed_loop": {"lock_time_max_s": 5e-6}}, "architecture": {"loop_budget": lb}}
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["architecture"]["loop_budget"]["contract"]["kvco"] = [300e6, 450e6]  # narrowing is fine
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+    st = json.loads((tmp_path / "design_state.json").read_text())
+    st["architecture"]["loop_budget"]["contract"]["kvco"] = [300e6, 1e9]
+    st["architecture"]["loop_budget"]["vco"]["speed_derate"] = 1.34
+    res, out = _sd(tmp_path, st, "architecture_signoff")
+    assert res.returncode == 3 and len(out["unmet_signoff"]) == 2, out
+    st["pending_approval"] = {"status": "approved", "approved_by": "user", "approved_at": "t1"}
+    assert _sd(tmp_path, st, "architecture_signoff")[0].returncode == 0
+
+
+def test_design_review_refuses_a_provisional_lvs_device_map(tmp_path):
+    """R7 G84: a device map inferred from deck files reached PV unverified."""
+    m = tmp_path / "map.json"
+    st = {"pdk": {"lvs_device_map": "map.json"}}
+    m.write_text(json.dumps({"status": "inferred from deck files, unverified", "map": {}}))
+    res, out = _sd(tmp_path, st, "design_review")
+    assert res.returncode == 3 and "not verified" in out["unmet_signoff"][0], out
+    m.write_text(json.dumps({"verified": True, "verified_by": "deck DEVICE MN(N) MP(P)", "map": {}}))
+    assert _sd(tmp_path, st, "design_review")[0].returncode == 0

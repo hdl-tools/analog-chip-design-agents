@@ -3,7 +3,7 @@
 
 usage: stage-done --agent A --stage S --decision proceed|escalate|abandoned|await_approval
                   --confidence high|medium|low [--failure-class C] [--retry R] [--next N]
-                  [--reason TEXT] [--constraint-ref KEY] [--domain D] [--metrics JSON]
+                  [--reason TEXT] [--constraint-ref KEY] [--domain D] [--metrics JSON|@FILE]
                   [--produced FILE ...] [--used FILE ...] [--evidence FILE ...] [--memory-root DIR]
        stage-done --verify FILE ...   (exit 3 if a file differs from its recorded hash)
 
@@ -31,7 +31,14 @@ non-null (and not `<k>_source: analytic`) in each sim.closed_loop row, and tapeo
 in each post_layout.closed_loop row. device_sizing and design_review
 proceed need --metrics reporting every loop_budget.contract key inside its range.
 pipeline_complete proceed is refused while any fix_request is open/claimed/fixed and
-pending_approval is null (service it, or escalate).
+pending_approval is null (service it, or escalate). Any other proceed is refused while
+pending_approval is unresolved (status not approved/rejected). A later architecture_signoff that
+widens a contract range or cuts a loop_budget *derate*/*margin* frozen at the previous one needs a
+user-approved pending_approval. design_review proceed needs the lvs_device_map JSON to carry
+verified=true and verified_by. sim_signoff and tapeout_signoff refuse a closed-loop row with
+pass=false; tapeout_signoff also needs netlist_reduction in each row, and
+post_layout.full_netlist_check.agree=true when any row is reduced. pv_signoff needs
+density_disposition pass (with measured density_pct inside min/max_rule_pct) or waived_to_chip_fill.
 Tape-out gate: tapeout_signoff proceed needs every stage in pipeline_config.required_signoffs
 (default DEFAULT_REQUIRED_SIGNOFFS when the key is absent) signed off: the latest history entry for
 that stage is a proceed, with evidence where the stage needs it. pipeline_complete applies the
@@ -488,8 +495,22 @@ def pv_gate(state, stage, metrics, evidence=None):
             for v in vals:
                 if v != 0:
                     bad.append(f"physical_verification.{k} is {v:g}: must be 0 (unwaived)")
-    if pv.get("density_disposition") == "fail":
-        bad.append("physical_verification.density_disposition is 'fail': close density before pv_signoff")
+    disp = pv.get("density_disposition")
+    if disp == "pass":
+        dens = pv.get("density_pct")
+        layers = {k: v for k, v in (dens or {}).items() if k not in ("min_rule_pct", "max_rule_pct")} \
+            if isinstance(dens, dict) else {}
+        lo = dens.get("min_rule_pct") if isinstance(dens, dict) else None
+        hi = dens.get("max_rule_pct") if isinstance(dens, dict) else None
+        if not num(lo) or not layers or not all(num(v) for v in layers.values()):
+            bad.append("density pass needs measured physical_verification.density_pct {layer: pct, "
+                       "min_rule_pct: N}: a rulecheck reported NOT EXECUTED is not a pass")
+        else:
+            bad += [f"density {k} {v:g}% outside [{lo:g}, {hi if num(hi) else 100:g}]%"
+                    for k, v in layers.items() if v < lo or (num(hi) and v > hi)]
+    elif disp != "waived_to_chip_fill":
+        bad.append(f"physical_verification.density_disposition is {disp!r}: close density (pass with "
+                   "measured density_pct) or record waived_to_chip_fill before pv_signoff")
     if evidence is not None:
         has_drc = any(
             (ev.get("profile") in DRC_PROFILES and ev.get("profile") != "klayout")
@@ -510,10 +531,34 @@ def pv_gate(state, stage, metrics, evidence=None):
     return bad
 
 
-def gate(state, stage, decision, metrics=None, evidence=None):
+def device_map_unverified(state, root):
+    """The LVS device map circuit-design records must say how it was checked against the deck."""
+    p = get(state, "pdk.lvs_device_map") or get(state, "circuit.lvs_device_map")
+    if not isinstance(p, str):
+        return []
+    try:
+        m = json.loads((Path(root or ".") / p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [f"lvs_device_map {p} not readable JSON"]
+    if isinstance(m, dict) and m.get("verified") is True and m.get("verified_by"):
+        return []
+    return [f"lvs_device_map {p} is not verified: set verified=true and verified_by (the deck DEVICE "
+            "statements or the LVS run each name was checked against); an inferred map is provisional"]
+
+
+def gate(state, stage, decision, metrics=None, evidence=None, root=None):
     """Sign-off preconditions that prose alone did not enforce; return the unmet ones."""
     if decision != "proceed":
         return []
+    pa = state.get("pending_approval")
+    if isinstance(pa, dict) and pa.get("status") not in ("approved", "rejected") \
+            and stage not in PIPELINE_EXIT:
+        return [f"pending_approval ({pa.get('type')}: {pa.get('constraint_ref') or pa.get('reason')}) "
+                "is unresolved: no stage proceeds until the user answers it"]
+    if stage == "design_review":
+        bad = device_map_unverified(state, root)
+        if bad:
+            return bad
     return (converter_gate(state, stage) + power_up_gate(state, stage) + chip_pv_gate(state, stage)
             + specs_gate(state, stage, metrics) + yield_gate(state, stage, metrics)
             + rf_gate(state, stage, metrics) + pv_gate(state, stage, metrics, evidence)
@@ -552,9 +597,20 @@ def _gate(state, stage, metrics):
             return [f"{where} must be a list of rows (one per lock point/corner)"]
         if req and not rows:
             return [f"{where} rows missing: requires_simulation figures need simulated values"]
-        return [f"{where} row {i}: {k} not simulated" for i, r in enumerate(rows or [])
-                for k in req if not isinstance(r, dict) or r.get(k) is None
-                or r.get(k + "_source") == "analytic"]
+        bad = [f"{where} row {i}: {k} not simulated" for i, r in enumerate(rows or [])
+               for k in req if not isinstance(r, dict) or r.get(k) is None
+               or r.get(k + "_source") == "analytic"]
+        bad += [f"{where} row {i} ({r.get('corner')}, N={r.get('n')}) has pass=false: a failing row "
+                "is not a sign-off; fix it or escalate" for i, r in enumerate(rows or [])
+                if isinstance(r, dict) and r.get("pass") is False]
+        if stage == "tapeout_signoff" and rows:
+            red = [r.get("netlist_reduction") for r in rows if isinstance(r, dict)]
+            bad += [f"{where} row {i}: netlist_reduction missing (none, or the reduction used)"
+                    for i, x in enumerate(red) if not x]
+            if any(x and x != "none" for x in red) and get(state, "post_layout.full_netlist_check.agree") is not True:
+                bad.append("rows signed on a reduced netlist need post_layout.full_netlist_check.agree=true "
+                           "(the worst row re-run on the full extracted netlist)")
+        return bad
     if stage not in ("architecture_signoff", "topology_selection"):
         return []
     if not (get(state, "constraints.closed_loop") or get(state, "architecture.loop_budget")):
@@ -619,6 +675,33 @@ def spec_loosened(state):
     return bad
 
 
+def contract_widened(state):
+    """loop_budget.contract ranges widened, or a *derate*/*margin* guard-band cut, since the last
+    architecture_signoff froze them. Only the user widens what downstream stages were sized to."""
+    frozen = state.get("contract_frozen")
+    if not isinstance(frozen, dict):
+        return []
+    lb = get(state, "architecture.loop_budget") or {}
+    bad = []
+    for k, old in (frozen.get("contract") or {}).items():
+        new = (lb.get("contract") or {}).get(k)
+        if isinstance(old, list) and isinstance(new, list) and len(old) == len(new) == 2 \
+                and all(num(x) for x in old + new) and (new[0] < old[0] or new[1] > old[1]):
+            bad.append(f"contract {k} widened {old} -> {new} after architecture_signoff")
+    now = dict(leaves(lb))
+    for k, old in leaves(frozen.get("guard") or {}):
+        new = now.get(k)
+        if num(old) and num(new) and new < old:
+            bad.append(f"loop_budget.{k} cut {old:g} -> {new:g} after architecture_signoff")
+    return [b + ": fit the design to the contract, or escalate via pending_approval for the user "
+            "to approve the re-budget" for b in bad]
+
+
+def guard(lb):
+    return {k: v for k, v in leaves(lb) if num(v) and ("derate" in k.rsplit(".", 1)[-1]
+                                                       or "margin" in k.rsplit(".", 1)[-1])}
+
+
 def needs_evidence(stage, decision):
     return decision == "proceed" and stage.endswith("_signoff") and stage not in NO_EVIDENCE
 
@@ -649,6 +732,10 @@ def check_evidence(files, metrics):
         rc = ev.get("exit_code")
         name = (ev.get("profile") or ev.get("tool") or "generic").lower()
         pname, prof = wrap.resolve(profiles, name, [])
+        if pname == "generic" and ev.get("tool") in wrap.SHELLS:
+            bad.append(f"{f}: {ev.get('tool')} launcher parsed with the generic profile, so the tool's own "
+                       "errors were never checked: re-run with wrap-tool --profile <tool>")
+            continue
         text = Path(log).read_text(errors="replace")
         rep = ev.get("report")
         if rep and Path(rep).is_file():
@@ -810,7 +897,11 @@ def parse_metrics(text):
     if not text:
         return {}
     try:
+        if text.startswith("@"):  # --metrics @file.json: no shell quoting of JSON
+            text = Path(text[1:]).read_text(encoding="utf-8")
         m = json.loads(text)
+    except OSError as e:
+        raise Refused(f"--metrics file not readable: {e}")
     except ValueError as e:
         raise Refused(f"--metrics is not valid JSON: {e}")
     if not isinstance(m, dict):
@@ -835,12 +926,14 @@ def record(a, path, root):
     evidence, ev_bad = [], []
     if a.evidence or needs_evidence(a.stage, a.decision):
         evidence, ev_bad = check_evidence(a.evidence, metrics)
-    unmet = gate(state, a.stage, a.decision, metrics, evidence if (a.evidence or needs_evidence(a.stage, a.decision)) else None)
+    unmet = gate(state, a.stage, a.decision, metrics, evidence if (a.evidence or needs_evidence(a.stage, a.decision)) else None, root)
     pa = state.get("pending_approval")
     user_ok = (isinstance(pa, dict) and pa.get("status") == "approved" and pa.get("approved_by") == "user"
                and bool(pa.get("approved_at")) and pa.get("approved_at") != state.get("spec_frozen_approval"))
     if a.decision == "proceed" and not user_ok:
         unmet += spec_loosened(state)
+        if a.stage == "architecture_signoff":
+            unmet += contract_widened(state)
     unmet += ev_bad
     if unmet:
         return {"ok": False, "unmet_signoff": unmet}, 3
@@ -877,6 +970,10 @@ def record(a, path, root):
         state["spec_frozen"] = json.loads(json.dumps(state["constraints"]))
         if user_ok:
             state["spec_frozen_approval"] = pa.get("approved_at")
+    if a.decision == "proceed" and a.stage == "architecture_signoff":
+        lb = get(state, "architecture.loop_budget") or {}
+        state["contract_frozen"] = json.loads(json.dumps({"contract": lb.get("contract") or {},
+                                                          "guard": guard(lb)}))
     state["updated_at"] = now.isoformat()
     write_state(path, state)
     out = {"ok": True, "history_len": len(state["history"]), "memory": entry["memory_record"],

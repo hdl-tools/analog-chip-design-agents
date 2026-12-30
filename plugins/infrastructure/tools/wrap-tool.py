@@ -30,6 +30,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+SHELLS = {"bash", "sh", "csh", "tcsh", "zsh", "ksh"}
+
+
 def load_profiles():
     profiles = json.loads((HERE / "tool-profiles.json").read_text())
     site = os.environ.get("WRAP_TOOL_PROFILES")
@@ -349,6 +352,10 @@ def _main():
     if a.report and os.path.isfile(a.report):
         text += "\n" + Path(a.report).read_text(errors="replace")
     out["status"], out["summary"], errs, warns = summarise(prof, text, rc)
+    if pname == "generic" and tool in SHELLS:
+        warns.insert(0, f"{tool} launcher parsed with the generic profile: the wrapped tool's errors are not "
+                        "checked; pass --profile <tool> and keep its output on stdout")
+        out["status"] = "WARN" if out["status"] == "PASS" else out["status"]
     out.update(exit_code=rc, errors=errs[:10], warnings=warns[:10], raw_log=log,
                summary_json=log[:-4] + ".json", report=os.path.abspath(a.report) if a.report else None)
     Path(out["summary_json"]).write_text(json.dumps(out, indent=2))

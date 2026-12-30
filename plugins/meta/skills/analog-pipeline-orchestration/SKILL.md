@@ -143,6 +143,7 @@ republished Touchstone / fitted-model artifacts):
 - Domain orchestrators **may** set `pending_approval` exclusively with `type: "checkpoint"` at their own sign-off stage; `type: "escalation"` remains the sole responsibility of the `analog-pipeline-orchestrator`.
 - `approved_checkpoints[]` is written by the user (or by an orchestrator executing an explicit approval instruction) and read by all orchestrators.
 - All agents may append to `fix_request.history[]` but must not overwrite each other's entries.
+- An escalation against a domain sets that domain's `signoff` to false until the user answers; `stage-done` refuses every `proceed` (except `pipeline_complete`) while `pending_approval.status` is not `approved`/`rejected`.
 - The pipeline does not exit while a fix_request it opened is open/claimed/fixed: it services and verifies it, or escalates via `pending_approval`. It ends with `stage-done --stage pipeline_complete`, which refuses otherwise, and also refuses while any stage in `pipeline_config.required_signoffs` lacks a current `proceed` (the tape-out gate).
 - Verifying a fix_request (`fixed→verified`) re-runs the owning stage's sign-off (e.g. `pv_signoff`) so its domain `signoff` flag is recomputed; never set `verified` with the flag still false.
 - Netlist-generator defects route to circuit-design; the pipeline never patches generators.
