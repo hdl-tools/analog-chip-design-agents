@@ -133,6 +133,7 @@
           "f_err_ppm": { "$ref": "#/$defs/numOrNull" },
           "pm_deg": { "$ref": "#/$defs/numOrNull" },
           "power_w": { "$ref": "#/$defs/numOrNull" },
+          "netlist_reduction": { "type": "string", "description": "post_layout rows: \"none\" for the full extracted netlist, else the reduction method." },
           "pass": { "type": "boolean" }
         }
       }
@@ -141,7 +142,8 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "density_disposition": { "enum": ["pass", "waived_to_chip_fill", "fail"] }
+        "density_disposition": { "enum": ["pass", "waived_to_chip_fill", "fail"] },
+        "density_pct": { "type": "object", "description": "Measured per-layer density %, plus min_rule_pct / max_rule_pct." }
       }
     },
     "suggestedNextStep": {

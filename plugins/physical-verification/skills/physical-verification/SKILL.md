@@ -75,7 +75,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ### Domain Rules
 1. Run the foundry DRC deck (Magic + KLayout, or the proprietary deck via the headless rules above) for the target `constraints.pdk`; resolve every violation to 0 unwaived.
 2. Fix spacing/width/enclosure now; defer density/antenna-adjacent rules to their dedicated stages.
-3. Document any intentional waiver with a foundry-acceptable justification; an undocumented waiver is a failure.
+3. Document any intentional waiver with a foundry-acceptable justification; an undocumented waiver is a failure. A waiver the user approved stays approved on re-runs while the same rule fails with an equal or smaller count; ask again only when the count grows or a new rule fails.
 4. A DRC failure the layout cannot self-resolve opens a `fix_request` to custom-layout (`failure_class: drc_lvs`).
 
 ### QoR Metrics to Evaluate
@@ -98,6 +98,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ### Domain Rules
 1. Extract the layout devices (Magic, or the proprietary deck) and compare against circuit-design's deck-aware LVS/CDL export `design_state.circuit.lvs_netlist` (else `circuit.netlist`) (Netgen or the deck's LVS); devices **and** nets must match.
 1a. Before LVS, compare the CDL `.SUBCKT` port list with the layout top-cell pins; any difference is a `connectivity` fix_request (missing layout pin → custom-layout, missing CDL pin → circuit-design). Device-name mismatches against the deck are a circuit-design fix_request (`pdk.lvs_device_map`).
+1b. Never write, regenerate or "fix up" the LVS source netlist: device-name, card-format or hierarchy mismatches against the deck are a circuit-design fix_request (`pdk.lvs_device_map`, flat/hierarchical CDL). A verifier-made source makes LVS check the verifier against itself.
 2. Resolve shorts, opens, and device-parameter mismatches; a net mismatch is a `connectivity` fault, a device mismatch a `drc_lvs` fault.
 3. Confirm bulk/well connectivity matches the schematic intent and `constraints.ground_domains`: a substrate/ground-net conflict (two ground nets merged through one substrate) is a `connectivity` fix_request to custom-layout (substrate cut or isolated well per the domain's `isolation`).
 4. Never edit the LVS source (device names, R/C cards, bulk nets, values) to make LVS pass; a result on a rewritten source is not evidence. If the source is not readable by the deck, open a fix_request to circuit-design for its LVS export.
@@ -152,7 +153,7 @@ QoR gates. On a DRC or LVS failure the layout cannot self-resolve, this domain o
 ### Domain Rules
 1. Verify metal/poly density within the PDK window (per layer, per window); flag under/over-filled regions.
 2. Run available DFM / recommended-rule checks; report (do not necessarily block) recommended-rule hits.
-3. Route density fixes to custom-layout finishing (fill add/remove).
+3. Route density fixes to custom-layout finishing (fill add/remove). A density rulecheck reported NOT EXECUTED is not a pass: set the deck's density switch and re-run. Record measured per-layer `physical_verification.density_pct` with `min_rule_pct` (and `max_rule_pct`); `stage-done` refuses `pv_signoff` with `density_disposition: pass` without them.
 4. Set `physical_verification.density_disposition`: `pass` when in window; `waived_to_chip_fill` when the spec says the block is a hard macro filled at chip level (normal for macros: record the per-layer numbers, open no fix_request, and confirm fill-exclude markers cover matched/high-Z nets); otherwise `fail` and open a fix_request.
 
 ### QoR Metrics to Evaluate

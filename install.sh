@@ -374,10 +374,12 @@ for pair in wrap-tool:wrap-tool.py stage-done:stage-done.py; do
     printf '#!/usr/bin/env bash\nexec python3 "%s" "$@"\n' "$target" > "$link"
     chmod +x "$link"
   else
-    if [[ -L "$link" && "$(readlink "$link")" != "$target" ]]; then
-      echo "  [WARN] replacing $link (was $(readlink "$link")); it is the same generic wrapper."
-    fi
-    ln -sfn "$target" "$link"
+    # Pin the interpreter: a tool env (e.g. Calibre's) that prepends its own python3 to PATH
+    # must not run these scripts.
+    py="${ANALOG_AGENTS_PYTHON:-$(command -v python3)}"
+    rm -f "$link"
+    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$py" "$target" > "$link"
+    chmod +x "$link"
   fi
   echo "  [OK] $link -> $target"
 done

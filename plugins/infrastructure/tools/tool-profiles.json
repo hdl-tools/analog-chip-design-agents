@@ -91,6 +91,7 @@
   "calibre-base": {
     "extends": "generic",
     "class": "pv",
+    "errors": "^\\s*(ERROR|FATAL)\\s*:|\\bError:(?! No \\.transcript file found)",
     "bools": {"lvs_incorrect": "\\bINCORRECT\\b"},
     "fail_if_true": ["lvs_incorrect"]
   },

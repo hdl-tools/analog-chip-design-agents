@@ -156,7 +156,7 @@ Matching, dummy, guard-ring and shielding rules below apply equally to scripted 
 
 ### Domain Rules
 1. Route matched/differential nets with equal length, equal via counts, identical metal layers, and symmetric neighbouring metal context so parasitic $\Delta R$ and $\Delta C$ stay within budget (typically $< 1\text{--}2\%$ or the mismatch budget); shield sensitive and bias lines with grounded guard traces.
-2. Width-size power/bias routing for EM and IR; keep bias lines low-impedance and Kelvin-sense reference/feedback nodes directly at the load or mirror source.
+2. Width-size power/bias routing for EM and IR; keep bias lines low-impedance and Kelvin-sense reference/feedback nodes directly at the load or mirror source. Give loop-filter caps and charge-pump sources a wide, short return to one ground tie point (a few Ω; meet any `return_r_max_ohm` from circuit-design): a thin, long return tree turns every switching edge into control-voltage ripple.
 3. Avoid routing aggressors over victims; insert shielding or spacing where coupling matters.
 4. Keep antenna ratios within PDK limits as you route (defer diode insertion to finishing).
 
@@ -219,6 +219,7 @@ Matching, dummy, guard-ring and shielding rules below apply equally to scripted 
 1. Run only an in-tool geometry pre-check (Magic/KLayout quick DRC) and resolve obvious violations. Sign-off DRC, LVS and PEX are never run here: the pipeline dispatches the physical-verification and parasitic-extraction orchestrators for them.
 1a. Before hand-off, check that the layout's top-level pin list equals the `.SUBCKT` pin list of `circuit.lvs_netlist` (including trim/test pins); a missing pin is fixed here, not dropped from the CDL.
 2. Confirm matching, symmetry, shielding, density, and antenna readiness against the QoR gates. Fill `matching_sigma_pct` and `density_pct`, and list per matched group: centroid symmetry, orientation parity, dummy coverage, LDE (`sa`/`sb`/well-edge) parity, $\Delta R/\Delta C$ routing symmetry, guard rings, and shields; a null metric needs a reason in `notes`.
+2a. Make every change in the database named in `layout.database`. With `oa`, edit the OA cellview and re-stream the GDS from it after each change; never patch the streamed GDS with a script. Record `layout.gds` and `layout.oa_cell` (the cell it was streamed from) together, so the GDS and its source cell never diverge.
 3. Hand off the GDS + device-matching report to physical-verification (DRC/LVS) and extraction. The LVS source is circuit-design's deck-aware LVS/CDL export (`circuit.lvs_netlist`), unmodified; never rewrite device names, R/C cards, bulk nets, or values (in particular never take C values from the layout's own extraction — that makes LVS circular).
 
 ### Failure Escalation
